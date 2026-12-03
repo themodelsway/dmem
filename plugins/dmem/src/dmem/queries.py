@@ -1,0 +1,234 @@
+"""The read path: what the current project can see, ranked and shaped for output.
+
+A read opens only the current project's store (when it has one), the commons and the registry. Items from other
+projects always come from the commons, so they are always shareable tech decisions.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from dmem import base, commons, config, ids, operations, project_store, projects, registry, render, search, stores
+from dmem.base import ToolError
+from dmem.projects import GitRunner
+from dmem.stores import Stores
+
+
+@dataclass
+class View:
+    """The stores a read may use and the project it answers for (None outside any known project)."""
+
+    stores: Stores
+    project: dict[str, Any] | None
+
+    @property
+    def project_id(self) -> str | None:
+        """The current project's id, or None."""
+        return self.project["id"] if self.project else None
+
+
+@contextmanager
+def reading(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[View]:
+    """A read session for the project of `cwd` (no project is registered or created by a read)."""
+    operations.require_init()
+    identity = projects.resolve(cwd, git)
+    registry_store, commons_store = stores.open_shared()
+    try:
+        project_id = operations.find_project(registry_store, identity)
+        project = registry.project(registry_store.conn, project_id) if project_id else None
+    finally:
+        registry_store.close()
+        commons_store.close()
+    if project_id and not base.project_store_path(project_id).exists():
+        raise stores.StoreError(f"The store of project {project['name'] if project else project_id} is missing; "
+                                "restore it with `dmem restore`.")
+    with stores.open_for(project_id) as opened:
+        if opened.own is not None and project is not None:
+            commons.reconcile(opened.own, opened.commons, project)
+        yield View(opened, project)
+
+
+# ---------------------------------------------------------------- rows
+
+def _own_rows(view: View, filters: search.Filters) -> list[dict[str, Any]]:
+    if view.stores.own is None or view.project is None:
+        return []
+    rows = search.candidates(view.stores.own.conn, "project", filters)
+    for row in rows:
+        row.update(origin=render.THIS, project_name=view.project["name"], project_id=view.project["id"])
+    return rows
+
+
+def _commons_rows(view: View, filters: search.Filters) -> list[dict[str, Any]]:
+    filters.exclude_project = view.project_id
+    rows = search.candidates(view.stores.commons.conn, "commons", filters)
+    for row in rows:
+        row.update(origin=render.OTHER, scope="tech")
+    return rows
+
+
+def id_pool(view: View) -> list[str]:
+    """Every decision id visible to this view (own decisions and other projects' commons entries)."""
+    own = project_store.decision_ids(view.stores.own.conn) if view.stores.own else []
+    others = [r[0] for r in view.stores.commons.conn.execute("SELECT id FROM entries WHERE project_id IS NOT ?",
+                                                             (view.project_id,))]
+    return own + others
+
+
+def to_items(view: View, rows: list[dict[str, Any]], full: bool = False) -> list[dict[str, Any]]:
+    """Output items for rows, with short ids unique among everything this view can see."""
+    forms = render.shorts(rows, id_pool(view))
+    return [render.item(r, r["origin"], forms[r["id"]], full) for r in rows]
+
+
+# ---------------------------------------------------------------- recall
+
+def is_unfiltered(f: search.Filters) -> bool:
+    """True when a recall asks for nothing in particular (it then lists the current project only)."""
+    return not any((f.query, f.problem, f.topic, f.since, f.until, f.as_of)) and f.status == "accepted"
+
+
+def recall_rows(view: View, f: search.Filters, project_ref: str | None) -> list[dict[str, Any]]:
+    """Every row a recall matches, ranked best first."""
+    target = operations.project_by_ref(view.stores.registry, project_ref) if project_ref else None
+    if target is not None and target["id"] != view.project_id:
+        f.project_id = target["id"]
+        rows = _commons_rows(view, f)
+    elif target is not None or is_unfiltered(f):
+        rows = _own_rows(view, f)
+    else:
+        rows = _own_rows(view, f) + _commons_rows(view, f)
+    return rows_ranked(rows, f.topic)
+
+
+def rows_ranked(rows: list[dict[str, Any]], topic: str | None) -> list[dict[str, Any]]:
+    """Rows in recall order."""
+    from dmem import ranking  # pylint: disable=import-outside-toplevel  # keeps import light for hooks later
+    return ranking.rank(rows, topic, config.load()["ranking"], base.now())
+
+
+# ---------------------------------------------------------------- show and trace
+
+def find(view: View, id_text: str) -> dict[str, Any]:
+    """The row of one visible decision (own or commons).
+
+    Raises:
+        ToolError: no visible decision has that id, or the id is ambiguous.
+    """
+    try:
+        decision_id = ids.resolve(id_text, id_pool(view))
+    except ToolError as exc:
+        if str(exc).startswith("No decision"):
+            raise ToolError(f"No decision with id {id_text} is visible here.") from exc
+        raise
+    own = project_store.decision(view.stores.own.conn, decision_id) if view.stores.own else None
+    if own is not None and view.project is not None:
+        return {**own, "origin": render.THIS, "project_name": view.project["name"], "project_id": view.project["id"]}
+    rows = search.candidates(view.stores.commons.conn, "commons", search.Filters(status="any"))
+    row = next(r for r in rows if r["id"] == decision_id)
+    return {**row, "origin": render.OTHER, "scope": "tech"}
+
+
+def card(view: View, row: dict[str, Any], history: bool = False) -> dict[str, Any]:
+    """A full card: every field, links both ways, and for this project's decisions thread, source and actors."""
+    (out,) = to_items(view, [row], full=True)
+    out["links"] = links_of(view, row)
+    if row["origin"] == render.THIS and view.stores.own is not None:
+        conn = view.stores.own.conn
+        out["thread"] = project_store.context_name(conn, row["context_id"])
+        out["source"] = project_store.source(conn, row["source_id"])
+        out["actors"] = project_store.actors_of(conn, row["id"])
+        out["recorded_at"] = row["recorded_at"]
+        if history:
+            out["history"] = project_store.history(conn, row["id"])
+    return out
+
+
+def links_of(view: View, row: dict[str, Any]) -> dict[str, list[str]]:
+    """{kind: [ids]} for a row: from the project store for own decisions, from the commons for others."""
+    if row["origin"] == render.THIS and view.stores.own is not None:
+        return project_store.links_of(view.stores.own.conn, row["id"])
+    conn = view.stores.commons.conn
+    out: dict[str, list[str]] = {}
+    for kind, to_id in conn.execute("SELECT kind, to_id FROM entry_links WHERE from_id = ? ORDER BY to_id", (row["id"],)):
+        out.setdefault(kind, []).append(to_id)
+    for kind, from_id in conn.execute("SELECT kind, from_id FROM entry_links WHERE to_id = ? ORDER BY from_id", (row["id"],)):
+        out.setdefault(project_store.LINK_BACK[kind], []).append(from_id)
+    return out
+
+
+def chain(view: View, row: dict[str, Any], kind: str, depth: int) -> list[dict[str, Any]]:
+    """Following one link kind from a row, up to `depth` steps: e.g. what it superseded, and what that superseded."""
+    found: list[dict[str, Any]] = []
+    current = row
+    for _ in range(depth):
+        targets = links_of(view, current).get(kind, [])
+        if not targets:
+            break
+        current = find(view, targets[0])
+        found.append(current)
+    return found
+
+
+def neighbours(view: View, row: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+    """The visible decisions one link kind points at (one step)."""
+    out = []
+    for target in links_of(view, row).get(kind, []):
+        try:
+            out.append(find(view, target))
+        except ToolError:
+            continue                                   # a link into something not visible here is left out
+    return out
+
+
+def same_problem_elsewhere(view: View, row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Commons entries of other projects that answer the same (shared) Problem."""
+    filters = search.Filters(status="any", exclude_project=view.project_id)
+    problem = commons.shared_problem_id(row["problem"])
+    return [{**r, "origin": render.OTHER, "scope": "tech"} for r in search.candidates(view.stores.commons.conn,
+                                                                                      "commons", filters)
+            if r["shared_problem_id"] == problem and r["id"] != row["id"] and r["project_id"] != row.get("project_id")]
+
+
+def visible_with_topic(view: View, topic: str) -> list[dict[str, Any]]:
+    """Every non-retracted visible decision about a topic or a topic below it, oldest first."""
+    rows = [r for r in _own_rows(view, search.Filters(topic=topic, status="any")) +
+            _commons_rows(view, search.Filters(topic=topic, status="any")) if r["status"] != "retracted"]
+    return sorted(rows, key=lambda r: (r["decided_start"], r["id"]))
+
+
+# ---------------------------------------------------------------- export and status
+
+def own_cards(view: View) -> list[dict[str, Any]]:
+    """Every decision of the current project, any status, as full cards."""
+    if view.stores.own is None or view.project is None:
+        return []
+    rows = _own_rows(view, search.Filters(status="any"))
+    return [{**card(view, r), "decided_start": r["decided_start"]} for r in rows]
+
+
+def all_cards() -> list[dict[str, Any]]:
+    """Owner export: every decision of every project, any status (opens every project store)."""
+    registry_store, commons_store = stores.open_shared()
+    try:
+        names = {p["id"]: p["name"] for p in registry.projects(registry_store.conn)}
+    finally:
+        registry_store.close()
+        commons_store.close()
+    out: list[dict[str, Any]] = []
+
+    def each(project_id: str, store: stores.Store) -> None:
+        rows = search.candidates(store.conn, "project", search.Filters(status="any"))
+        forms = ids.short_forms([r["id"] for r in rows])
+        for row in rows:
+            row.update(project_name=names.get(project_id, project_id))
+            item = render.item(row, render.THIS, forms[row["id"]], card=True)
+            item.update(project=names.get(project_id, project_id), decided_start=row["decided_start"],
+                        links=project_store.links_of(store.conn, row["id"]))
+            out.append(item)
+
+    stores.open_all_projects(each)
+    return out

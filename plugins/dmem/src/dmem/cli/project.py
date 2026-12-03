@@ -1,0 +1,87 @@
+"""The `project` subcommand: list, show and set (sharing)."""
+from __future__ import annotations
+
+import argparse
+from typing import Any
+
+from dmem import common, operations, project_store, queries, registry, stores
+from dmem.cli import args as shared
+
+
+def _counts(view: queries.View, every: bool) -> dict[str, int]:
+    """{project id: decision count}: own store for this project, commons entries for others, stores with --all."""
+    counts = {r[0]: r[1] for r in view.stores.commons.conn.execute(
+        "SELECT project_id, count(*) FROM entries GROUP BY project_id")}
+    if view.stores.own is not None and view.project_id:
+        counts[view.project_id] = len(project_store.decision_ids(view.stores.own.conn))
+    if every:
+        stores.open_all_projects(lambda pid, store: counts.__setitem__(pid, len(project_store.decision_ids(store.conn))))
+    return counts
+
+
+def _row(view: queries.View, project: dict[str, Any], counts: dict[str, int]) -> dict[str, Any]:
+    paths = registry.paths(view.stores.registry.conn, project["id"])
+    return {"id": project["id"], "name": project["name"], "strength": project["strength"], "sharing": project["sharing"],
+            "current_path": common.hide_home(paths[0]["path"]) if paths else None, "decisions": counts.get(project["id"], 0),
+            "this_project": project["id"] == view.project_id}
+
+
+def cmd_list(args: argparse.Namespace) -> None:
+    """The current project and the projects that share; with --all, every project."""
+    with queries.reading(shared.folder(args)) as view:
+        known = registry.projects(view.stores.registry.conn)
+        visible = [p for p in known if args.all or p["id"] == view.project_id or p["sharing"] == "tech"]
+        counts = _counts(view, args.all)
+        items = [_row(view, p, counts) for p in visible]
+        response = {"dmem": 1, "kind": "project-list", "items": items}
+    _print(response, args.format, lambda i: f"{i['id']} {i['name']} ({i['strength']}, sharing {i['sharing']}) "
+                                            f"{i['decisions']} decisions {i['current_path'] or ''}".rstrip())
+
+
+def cmd_show(args: argparse.Namespace) -> None:
+    """One project with every folder it was seen in."""
+    with queries.reading(shared.folder(args)) as view:
+        project = operations.project_by_ref(view.stores.registry, args.project)
+        item = _row(view, project, _counts(view, False))
+        item.update(remote=project["remote"], roots=project["roots"], first_seen=project["first_seen"],
+                    paths=[{**p, "path": common.hide_home(p["path"])}
+                           for p in registry.paths(view.stores.registry.conn, project["id"])])
+    _print({"dmem": 1, "kind": "project-show", "items": [item]}, args.format,
+           lambda i: "\n".join([f"{i['id']} {i['name']} ({i['strength']}, sharing {i['sharing']})"] +
+                               [f"  {p['path']}  first {p['first_seen'][:10]}  last {p['last_seen'][:10]}"
+                                + ("  (current)" if p["current"] else "") for p in i["paths"]]))
+
+
+def cmd_set(args: argparse.Namespace) -> None:
+    """Change a project setting (sharing tech or none)."""
+    if args.field != "sharing":
+        raise common.UsageError("only `sharing` can be set (tech or none)")
+    project = operations.set_sharing(args.project, args.value)
+    print(f"{project['name']}: sharing is now {project['sharing']}.")
+
+
+def _print(response: dict[str, Any], fmt: str, line: Any) -> None:
+    if fmt == "json":
+        common.emit(common.dump_json(response))
+    else:
+        common.emit("\n".join(line(i) for i in response["items"]) or "No projects.")
+
+
+def register(sub: Any) -> None:
+    """Add `project list|show|set`."""
+    project = sub.add_parser("project", help="projects: list, show, set sharing")
+    verbs = project.add_subparsers(dest="verb", required=True, metavar="VERB")
+    p = verbs.add_parser("list", help="this project and the projects that share")
+    p.add_argument("--all", action="store_true", help="every project, including private ones")
+    p.set_defaults(fn=cmd_list)
+    p = verbs.add_parser("show", help="one project and its folders")
+    p.add_argument("project", metavar="P", help="a project name or id")
+    p.set_defaults(fn=cmd_show)
+    for name in ("list", "show"):
+        shared.add_cwd(verbs.choices[name])
+        shared.add_format(verbs.choices[name])
+    p = verbs.add_parser("set", help="change a setting: sharing tech|none")
+    p.add_argument("project", metavar="P")
+    p.add_argument("field", metavar="FIELD", choices=("sharing",))
+    p.add_argument("value", metavar="VALUE")
+    p.set_defaults(fn=cmd_set)

@@ -1,0 +1,160 @@
+"""Backup and restore of every store, using SQLite's online backup so copies are consistent while sessions write.
+
+  backups/<UTC timestamp>/registry.sqlite
+  backups/<UTC timestamp>/commons/store.sqlite
+  backups/<UTC timestamp>/projects/<project id>/store.sqlite
+
+Restore always takes a safety backup first, copies into the live files page by page (other sessions simply wait),
+and then rebuilds the commons. Only the newest `backups_keep` folders are kept.
+"""
+from __future__ import annotations
+
+import contextlib
+import shutil
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any, Final
+
+from dmem import base, config, operations, stores
+from dmem.base import ToolError, hide_home
+
+BUSY_CODES: Final[frozenset[int]] = frozenset({sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
+
+
+class BusyTooLong(sqlite3.OperationalError):
+    """A copy waited the busy timeout for another session's lock and gave up."""
+
+
+def copy_database(source: sqlite3.Connection, target: sqlite3.Connection) -> None:
+    """`source.backup(target)`, giving up after the busy timeout (Python's backup would otherwise retry forever).
+
+    Raises:
+        BusyTooLong: another session held a lock for longer than that.
+    """
+    deadline = time.monotonic() + stores.BUSY_TIMEOUT_MS / 1000
+
+    def progress(status: int, _remaining: int, _total: int) -> None:
+        if status in BUSY_CODES and time.monotonic() > deadline:
+            raise BusyTooLong("database is locked")
+
+    source.backup(target, progress=progress, sleep=0.05)
+
+
+def live_files() -> dict[str, Path]:
+    """{path relative to the data home: file} for every store that exists."""
+    found = {"registry.sqlite": base.registry_path(), "commons/store.sqlite": base.commons_path()}
+    for project_id in stores.project_ids_on_disk():
+        found[f"projects/{project_id}/store.sqlite"] = base.project_store_path(project_id)
+    return {rel: path for rel, path in found.items() if path.exists()}
+
+
+def _stamp() -> str:
+    return base.now().strftime("%Y%m%dT%H%M%SZ")
+
+
+def _new_folder(label: str = "") -> Path:
+    """A new, empty, dated backup folder that no earlier backup has."""
+    root = base.backups_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    name = _stamp() + (f"-{label}" if label else "")
+    for number in range(1, 1000):
+        folder = root / (name if number == 1 else f"{name}-{number}")
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            continue
+        return folder
+    raise ToolError("Too many backups with the same time; try again in a second.")
+
+
+def backup(label: str = "") -> dict[str, Any]:
+    """Copy every store into a new dated folder; return {folder, files}. Older folders beyond the limit go.
+
+    Raises:
+        ToolError: a store was busy for too long or could not be copied (the partial folder is removed).
+    """
+    operations.require_init()
+    folder = _new_folder(label)
+    try:
+        for rel, path in live_files().items():
+            target_path = folder / rel
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.closing(sqlite3.connect(path, timeout=stores.BUSY_TIMEOUT_MS / 1000)) as source, \
+                    contextlib.closing(sqlite3.connect(target_path)) as target:
+                copy_database(source, target)
+    except (OSError, sqlite3.Error) as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise ToolError(f"Backup failed ({exc}); nothing was kept.") from exc
+    prune(config.load()["backups_keep"])
+    return {"folder": hide_home(str(folder)), "files": sorted(live_files())}
+
+
+def prune(keep: int) -> list[str]:
+    """Remove all but the newest `keep` backup folders; return the removed names."""
+    root = base.backups_dir()
+    folders = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name) if root.is_dir() else []
+    removed = folders[:-keep] if keep and len(folders) > keep else []
+    for folder in removed:
+        shutil.rmtree(folder, ignore_errors=True)
+    return [f.name for f in removed]
+
+
+def _backup_files(folder: Path) -> dict[str, Path]:
+    """{relative path: file} of the stores in a backup folder.
+
+    Raises:
+        ToolError: the folder does not exist or holds no stores.
+    """
+    if not folder.is_dir():
+        raise ToolError(f"No backup folder at {hide_home(str(folder))}.")
+    files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*.sqlite")}
+    if not files:
+        raise ToolError(f"{hide_home(str(folder))} holds no stores; nothing was changed.")
+    return files
+
+
+def _check(path: Path) -> None:
+    """Fail unless the backed-up file passes SQLite's integrity check."""
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as conn:
+            result = conn.execute("PRAGMA quick_check").fetchone()[0]
+    except sqlite3.DatabaseError as exc:
+        result = str(exc)
+    if result != "ok":
+        raise ToolError(f"{hide_home(str(path))} in the backup is damaged ({result}); nothing was changed.")
+
+
+def restore(folder: Path, project_ref: str | None = None) -> dict[str, Any]:
+    """Restore all stores, or only one project's, from a backup folder; a safety backup is taken first.
+
+    Raises:
+        ToolError: the folder is missing or damaged, or the project is not in it; nothing is changed then.
+    """
+    operations.require_init()
+    files = _backup_files(folder)
+    if project_ref is not None:
+        files = {rel: path for rel, path in files.items() if rel == f"projects/{_project_id(project_ref)}/store.sqlite"}
+        if not files:
+            raise ToolError(f"The backup has no store for project {project_ref}; nothing was changed.")
+    for path in files.values():
+        _check(path)
+    safety = backup("before-restore")
+    for rel, path in files.items():
+        live = base.home() / rel
+        live.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(path)) as source, \
+                contextlib.closing(sqlite3.connect(live, timeout=stores.BUSY_TIMEOUT_MS / 1000)) as target:
+            copy_database(source, target)
+    entries = operations.rebuild_all()
+    return {"restored": sorted(files), "safety_backup": safety["folder"], "commons_entries": entries}
+
+
+def _project_id(ref: str) -> str:
+    """The id of a registered project named by id or name."""
+    registry_store, commons_store = stores.open_shared()
+    try:
+        return operations.project_by_ref(registry_store, ref)["id"]
+    finally:
+        registry_store.close()
+        commons_store.close()

@@ -1,0 +1,178 @@
+"""Subcommands that read decisions: recall, show, trace and export."""
+from __future__ import annotations
+
+import argparse
+import json
+import shlex
+from typing import Any
+
+from dmem import common, model, queries, render, search
+from dmem.base import ToolError, UsageError
+from dmem.cli import args as shared
+
+STATUSES = ("accepted", "superseded", "deprecated", "retracted", "any")
+RECALL_OPTIONS = (("project", "--project"), ("topic", "--topic"), ("problem", "--problem"), ("query", "--query"),
+                  ("since", "--since"), ("until", "--until"), ("as_of", "--as-of"))
+
+
+def period(text: str | None, flag: str) -> tuple[str, str] | None:
+    """(start, end) of a date, year-month or ISO time given after `flag`, or None when not given.
+
+    Raises:
+        UsageError: the text is not a date (status 2, like other bad arguments).
+    """
+    if text is None:
+        return None
+    try:
+        return model.period_of(text)
+    except ValueError as exc:
+        raise UsageError(f"{flag}: {exc}") from exc
+
+
+def topic_key(text: str) -> str:
+    """An argparse type: a normalized topic key."""
+    from dmem import topics  # pylint: disable=import-outside-toplevel
+    try:
+        return topics.normalize(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def next_page(args: argparse.Namespace) -> str:
+    """The exact command for the next page of this recall."""
+    parts = ["dmem", "recall"]
+    for name, flag in RECALL_OPTIONS:
+        value = getattr(args, name)
+        if value:
+            parts += [flag, value if isinstance(value, str) else str(value)]
+    for name, flag, default in (("status", "--status", "accepted"), ("budget", "--budget", 10),
+                                ("format", "--format", "json"), ("cwd", "--cwd", ".")):
+        if getattr(args, name) != default:
+            parts += [flag, str(getattr(args, name))]
+    parts += ["--page", str(args.page + 1)]
+    return " ".join(shlex.quote(p) for p in parts)
+
+
+def cmd_recall(args: argparse.Namespace) -> None:
+    """Ranked decisions by project, topic, problem, text, time or status."""
+    filters = search.Filters(query=args.query, problem=args.problem, topic=args.topic,
+                             since=period(args.since, "--since"), until=period(args.until, "--until"),
+                             as_of=period(args.as_of, "--as-of"), status=args.status)
+    with queries.reading(shared.folder(args)) as view:
+        rows = queries.recall_rows(view, filters, args.project)
+        start = (args.page - 1) * args.budget
+        page = rows[start:start + args.budget]
+        remaining = max(0, len(rows) - start - len(page))
+        response = render.envelope("recall", view.project, queries.to_items(view, page),
+                                   next_page(args) if remaining else None)
+    response["remaining"] = remaining
+    shared.show(response, args.format)
+
+
+def cmd_show(args: argparse.Namespace) -> None:
+    """One decision with every field (and with --history, its history)."""
+    with queries.reading(shared.folder(args)) as view:
+        row = queries.find(view, args.id)
+        shared.show(render.envelope("show", view.project, [queries.card(view, row, args.history)]), args.format)
+
+
+def _sections(view: queries.View, row: dict[str, Any], depth: int) -> dict[str, list[dict[str, Any]]]:
+    """The neighbourhood of a decision, as listing items per relation."""
+    found = {"supersedes": queries.chain(view, row, "supersedes", depth),
+             "superseded_by": queries.chain(view, row, "superseded_by", depth)}
+    for kind in ("depends_on", "depended_on_by", "reaffirms", "reaffirmed_by"):
+        found[kind] = queries.neighbours(view, row, kind)
+    found["same_problem_elsewhere"] = queries.same_problem_elsewhere(view, row)
+    return {name: queries.to_items(view, rows) for name, rows in found.items()}
+
+
+def cmd_trace(args: argparse.Namespace) -> None:
+    """A decision's chain and neighbours, or where a topic first came up and what followed."""
+    if bool(args.id) == bool(args.topic):
+        raise UsageError("give either a decision ID or --topic T")
+    with queries.reading(shared.folder(args)) as view:
+        if args.id:
+            row = queries.find(view, args.id)
+            response = render.envelope("trace", view.project, [queries.card(view, row)],
+                                       sections=_sections(view, row, args.depth))
+        else:
+            response = _topic_trace(view, args)
+    shared.show(response, args.format)
+
+
+def _topic_trace(view: queries.View, args: argparse.Namespace) -> dict[str, Any]:
+    """Where a topic first appeared among visible decisions, then later decisions in date order."""
+    rows = queries.visible_with_topic(view, args.topic)
+    if not rows:
+        return render.envelope("trace", view.project, [], first=None)
+    first, later = rows[0], rows[1:]
+    where = {"project": first["project_name"], "item": queries.card(view, first)}
+    if first["origin"] == render.THIS and view.stores.own is not None:
+        from dmem import project_store  # pylint: disable=import-outside-toplevel
+        where["context"] = project_store.context_name(view.stores.own.conn, first["context_id"])
+    shown_rows = later[:args.budget]
+    response = render.envelope("trace", view.project, queries.to_items(view, shown_rows), first=where)
+    response["remaining"] = len(later) - len(shown_rows)
+    return response
+
+
+def cmd_export(args: argparse.Namespace) -> None:
+    """Write this project's decisions (or, with --all, every project's) as JSON lines, Markdown or ADR files."""
+    if args.all and not args.output:
+        raise UsageError("--all needs -o FILE")
+    if args.format == "adr" and not args.output:
+        raise UsageError("--format adr needs -o FOLDER")
+    if args.all:
+        items = queries.all_cards()
+    else:
+        with queries.reading(shared.folder(args)) as view:
+            if view.project is None:
+                raise ToolError("This folder is not a known project. Use --all -o FILE to export everything.")
+            items = queries.own_cards(view)
+    if args.format == "adr":
+        folder = common.user_path(args.output)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, text in render.adr_files(items).items():
+            (folder / name).write_text(text, encoding="utf-8")
+        print(f"Wrote {len(items)} ADR files to {common.hide_home(str(folder))}")
+        return
+    clean = [{k: v for k, v in i.items() if k != "decided_start"} for i in items]
+    if args.format == "md":
+        body = render.markdown(items, "Decisions")
+    else:
+        body = "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in clean)
+    common.emit(body, args.output)
+
+
+def register(sub: Any) -> None:
+    """Add the subcommands that read decisions."""
+    p = sub.add_parser("recall", help="ranked decisions by project, topic, problem, text or time")
+    p.add_argument("--project", metavar="P", help="a project name or id")
+    p.add_argument("--topic", type=topic_key, metavar="T", help="a topic; topics below it are included")
+    p.add_argument("--problem", metavar="TEXT", help="words of the problem statement")
+    p.add_argument("--query", metavar="TEXT", help="words of the title, problem or decision")
+    for flag, name in (("--since", "since"), ("--until", "until"), ("--as-of", "as_of")):
+        p.add_argument(flag, dest=name, metavar="DATE", help="a date or year-month")
+    p.add_argument("--status", choices=STATUSES, default="accepted")
+    p.add_argument("--budget", type=common.positive_int, default=10, metavar="N", help="items per page (default 10)")
+    p.add_argument("--page", type=common.positive_int, default=1, metavar="N")
+    p.set_defaults(fn=cmd_recall)
+    p = sub.add_parser("show", help="one decision with every field")
+    p.add_argument("id", metavar="ID")
+    p.add_argument("--history", action="store_true", help="also list every change to it")
+    p.set_defaults(fn=cmd_show)
+    p = sub.add_parser("trace", help="a decision's chain and neighbours, or where a topic first came up")
+    p.add_argument("id", nargs="?", metavar="ID")
+    p.add_argument("--topic", type=topic_key, metavar="T")
+    p.add_argument("--depth", type=common.positive_int, default=5, metavar="N", help="chain steps (default 5)")
+    p.add_argument("--budget", type=common.positive_int, default=10, metavar="N")
+    p.set_defaults(fn=cmd_trace)
+    for name in ("recall", "show", "trace"):
+        shared.add_cwd(sub.choices[name])
+        shared.add_format(sub.choices[name])
+    p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files")
+    p.add_argument("--format", choices=("jsonl", "md", "adr"), default="jsonl")
+    p.add_argument("--all", action="store_true", help="every project (owner; needs -o)")
+    p.add_argument("-o", "--output", metavar="PATH", help="a file (a folder for adr)")
+    shared.add_cwd(p)
+    p.set_defaults(fn=cmd_export)
