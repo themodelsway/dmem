@@ -1,0 +1,25 @@
+# Contributor workspace: one lockfile and one environment for the plugin and the development tools.
+# Nothing here ships; the installable plugin is plugins/dmem (its own pyproject.toml is what users get).
+[project]
+name = "dmem-dev"
+version = "0"
+description = "Contributor environment for decision-memory (not published, not installed by the plugin)"
+requires-python = ">=3.14"
+dependencies = ["dmem"]
+
+[dependency-groups]
+dev = [
+    "pylint>=3.2",
+    "pyright>=1.1.414",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+# Keep equal to plugins/dmem/pyproject.toml (the installers read that one); a test checks it.
+required-version = ">=0.13.7"
+
+[tool.uv.sources]
+dmem = { workspace = true }
+
+[tool.uv.workspace]
+members = ["plugins/dmem"]

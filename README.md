@@ -1,0 +1,29 @@
+# decision-memory
+
+decision-memory is a plugin for Claude Code and Codex that remembers the decisions you make with your coding agent:
+what was decided, why, in which context, and what it replaced. It brings the relevant ones back when similar work
+comes up, in the same project or, for technology decisions, in another one.
+
+Status: in development (Phase 1, the `dmem` command). Skills, hooks and installers come in later releases.
+
+## How data is kept
+
+- Everything stays on your computer, under `~/.decision-memory` (or the folder named by `DMEM_HOME`).
+- Each project has its own store file. Business and project-specific decisions never leave it.
+- Technology decisions from projects that share them are copied into a separate shared store, without branch names,
+  sources or people, so other projects can learn from them. A project can turn sharing off.
+- Every change is kept as an append-only event, so decisions are superseded or retracted, never silently rewritten.
+
+## Development
+
+```
+uv sync                                          # the contributor environment (Python 3.14.10)
+uv run dmem --help
+uv run python -m unittest discover -s tests -t .
+```
+
+Contributor rules are in `AGENTS.md`; behavior promises are in `openspec/`.
+
+## License
+
+Apache 2.0.

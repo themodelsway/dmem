@@ -1,0 +1,22 @@
+[project]
+name = "dmem"
+version = "0.1.0"
+description = "Local, per-project memory of the decisions made with a coding agent"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[project.scripts]
+dmem = "dmem.cli.main:main"
+
+[tool.uv]
+# The oldest uv the helper install accepts. Keep equal to the root pyproject.toml; a test checks it.
+required-version = ">=0.13.7"
+
+[tool.uv.build-backend]
+module-name = "dmem"

@@ -1,0 +1,17 @@
+{
+  "name": "themodelsway",
+  "interface": {
+    "displayName": "themodelsway"
+  },
+  "plugins": [
+    {
+      "name": "dmem",
+      "source": "./plugins/dmem",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

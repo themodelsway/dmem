@@ -1,0 +1,14 @@
+{
+  "name": "themodelsway",
+  "owner": {
+    "name": "themodelsway"
+  },
+  "description": "Coding-agent plugins that keep your data on your own computer.",
+  "plugins": [
+    {
+      "name": "dmem",
+      "source": "./plugins/dmem",
+      "description": "Remembers the technical decisions you make with your coding agent, per project, and brings the relevant ones back. Your data stays on your own computer."
+    }
+  ]
+}
