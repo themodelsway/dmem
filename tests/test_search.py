@@ -1,23 +1,25 @@
 import unittest
 from unittest import mock
 
-from dmem import schema, search
-from tests.store.support import new_store, record
-from tests.support import HomeCase
+from dmem import operations, schema, search
+from tests.store.support import project_store
+from tests.support import StoreCase, sample_draft
 
 
-class SearchCase(HomeCase):
+class SearchCase(StoreCase):
     def setUp(self):
         super().setUp()
-        self.store = new_store()
+        operations.record(self.a, [
+            sample_draft(title="Refresh tokens last one day", problem="How long should refresh tokens live?",
+                         decision="1-day refresh tokens", topics=["auth/tokens"]),
+            sample_draft(title="Option A for sync", topics=["area-a/item-a"]),
+            sample_draft(title="Intake in front of workers", decision="Option B routes to the workers",
+                         topics=["area-a/item-b"]),
+            sample_draft(title="Token budget for beta", problem="How many tokens per eval run?",
+                         decision="Cap at 50k tokens", topics=["cost"]),
+        ], self.git)
+        self.store = project_store(self.a, self.git)
         self.addCleanup(self.store.close)
-        record(self.store, title="Refresh tokens last one day", problem="How long should refresh tokens live?",
-               decision="1-day refresh tokens", topics=["auth/tokens"])
-        record(self.store, title="Option A for sync", topics=["area-a/item-a"])
-        record(self.store, title="Intake in front of workers", decision="Option B routes to the workers",
-               topics=["area-a/item-b"])
-        record(self.store, title="Token budget for beta", problem="How many tokens per eval run?",
-               decision="Cap at 50k tokens", topics=["cost"])
 
     def titles(self, **filters):
         rows = search.candidates(self.store.conn, "project", search.Filters(**filters))
@@ -52,15 +54,17 @@ class TopicTests(SearchCase):
         self.assertEqual(self.titles(topic="area-a/item-a"), ["Option A for sync"])
 
 
-class NoFtsTests(HomeCase):
+class NoFtsTests(StoreCase):
     def test_store_without_fts5_still_searches(self):
         with mock.patch.object(schema, "fts5_available", return_value=False):
-            store = new_store("P-NOFTS")
-        self.addCleanup(store.close)
-        record(store, title="Refresh tokens last one day")
-        self.assertFalse(search.has_fts(store.conn, "project"))
-        rows = search.candidates(store.conn, "project", search.Filters(query="refresh"))
-        self.assertEqual([r["title"] for r in rows], ["Refresh tokens last one day"])
+            operations.record(self.b, sample_draft(title="Refresh tokens last one day"), self.git)
+            store = project_store(self.b, self.git)
+        try:
+            self.assertFalse(search.has_fts(store.conn, "project"))
+            rows = search.candidates(store.conn, "project", search.Filters(query="refresh"))
+            self.assertEqual([r["title"] for r in rows], ["Refresh tokens last one day"])
+        finally:
+            store.close()
 
 
 if __name__ == "__main__":

@@ -173,3 +173,18 @@ def sample_draft(**changes: object) -> dict[str, object]:
         "decided_by": "agent", "approved_by": "user", "topics": ["area-a/item-a"], "scope": "tech"}
     raw.update(changes)
     return {k: v for k, v in raw.items() if v is not None}
+
+
+class StoreCase(HomeCase):
+    """A HomeCase with an initialized data home and two empty project folders (`self.a`, `self.b`)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from dmem import operations  # pylint: disable=import-outside-toplevel  # after DMEM_HOME is set
+        operations.init_home()
+        self.a = self.home / "work" / "alpha"
+        self.b = self.home / "work" / "beta"
+        self.a.mkdir(parents=True)
+        self.b.mkdir(parents=True)
+        self.git = repos(fake_repo(self.a, ["ROOT-A"], "git@example.com:acme/alpha.git"),
+                         fake_repo(self.b, ["ROOT-B"], "https://example.com/acme/beta"))

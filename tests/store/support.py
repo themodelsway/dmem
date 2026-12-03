@@ -1,34 +1,29 @@
-"""Helpers for the store tests: an empty project store, and decisions recorded into it as events."""
-import sqlite3
-from typing import Any
+"""Helpers for the store tests: reading a project's store and replaying its events into another store."""
+from pathlib import Path
 
-from dmem import base, events, ids, model, project_store, stores
+from dmem import base, events, operations, stores
 from dmem.stores import Store
-from tests.support import sample_draft
 
 
-def new_store(project_id: str = "P-TEST") -> Store:
-    """An empty project store under the throw-away data home (the caller closes it)."""
-    return stores.open_store(base.project_store_path(project_id), "project", create=True)
+def project_store(folder: Path, git) -> Store:
+    """The open store of the project that `folder` belongs to (the caller closes it)."""
+    registry_store, commons_store = stores.open_shared()
+    try:
+        project_id = operations.find_project(registry_store, operations.projects.resolve(folder, git))
+    finally:
+        registry_store.close()
+        commons_store.close()
+    assert project_id is not None
+    return stores.open_store(base.project_store_path(project_id), "project")
 
 
-def recorded_data(conn: sqlite3.Connection, **changes: object) -> dict[str, Any]:
-    """The `decision.recorded` event data for `sample_draft(**changes)`: fresh ids, a known problem reused."""
-    drafts, problems = model.validate_batch(sample_draft(**changes))
-    assert not problems, problems
-    draft = drafts[0]
-    decision = {k: draft[k] for k in ("title", "decision", "why", "context", "consequences", "rejected", "scope",
-                                      "decided_by", "approved_by")}
-    return {"decision": {**decision, "id": ids.new_id("D"), "review": "confirmed", "when": draft["when"]},
-            "problem": {"id": project_store.find_problem(conn, draft["problem"]) or ids.new_id("P"),
-                        "statement": draft["problem"]},
-            "context": {"id": "C-GENERAL", "name": "general"}, "topics": draft["topics"], "actors": [],
-            "source": {"id": ids.new_id("S"), **draft["source"]}, "links": list(draft["links"])}
-
-
-def record(store: Store, **changes: object) -> str:
-    """Append and apply one recorded decision; return its id."""
-    with store.transaction() as conn:
-        data = recorded_data(conn, **changes)
-        events.append(conn, "decision.recorded", data["decision"]["id"], data, stores.applier("project"))
-    return data["decision"]["id"]
+def replay_into(source: Store, target_path: Path | str) -> Store:
+    """A new project store at `target_path` (":memory:" allowed) holding a copy of `source`'s events, applied."""
+    target = stores.open_store(Path(target_path), "project", create=True)
+    with target.transaction() as conn:
+        for event in events.read(source.conn):
+            conn.execute("INSERT INTO events(seq, id, v, at, type, subject, data) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                         (event["seq"], event["id"], event["v"], event["at"], event["type"], event["subject"],
+                          events.dump(event["data"])))
+        stores.rebuild_derived(target)
+    return target
