@@ -1,7 +1,7 @@
 import unittest
 import unittest.mock
 
-from dmem import base, commons, operations, stores
+from dmem import base, commons, operations, project_store, queries, search, stores
 from tests.store.support import project_store as open_project
 from tests.support import StoreCase, fake_repo, repos, sample_draft
 
@@ -63,6 +63,25 @@ class ProjectionTests(StoreCase):
         self.assertEqual([r["id"] for r in commons_rows()], [first["id"]])
 
 
+class MarkerTests(StoreCase):
+    def test_marker_never_covers_an_event_another_session_left_unprojected(self):
+        (shared,) = operations.record(self.a, sample_draft(title="Shared then private"), self.git)
+        real, fired = commons.project_decisions, []
+
+        def racing(*args, **kwargs):
+            if not fired:        # another session commits a scope change here and stops before projecting it
+                fired.append(True)
+                with unittest.mock.patch.object(operations, "_project_changes", side_effect=RuntimeError("stopped")):
+                    with self.assertRaises(RuntimeError):
+                        operations.edit(self.a, shared["id"], "scope", "project", self.git)
+            return real(*args, **kwargs)
+
+        with unittest.mock.patch.object(commons, "project_decisions", side_effect=racing):
+            operations.record(self.a, sample_draft(scope="project", title="This session's change"), self.git)
+        operations.record(self.a, sample_draft(scope="project", title="Any later command"), self.git)
+        self.assertEqual(commons_rows(), [])
+
+
 class SharingTests(StoreCase):
     def test_sharing_none_removes_and_tech_restores(self):
         operations.record(self.a, sample_draft(), self.git)
@@ -80,9 +99,46 @@ class SharingTests(StoreCase):
         operations.set_sharing("alpha", "tech")
         self.assertEqual(sorted(r["project_name"] for r in commons_rows()), ["alpha", "alpha", "beta"])
 
+    def test_writer_that_saw_sharing_tech_cannot_put_entries_back(self):
+        operations.record(self.a, sample_draft(), self.git)
+        with operations.writing(self.a, self.git) as session:
+            self.assertEqual(session.project["sharing"], "tech")
+            operations.set_sharing("alpha", "none")
+            commons.project_decisions(session.stores.commons, session.own, session.stores.registry, session.project,
+                                      project_store.decision_ids(session.own.conn))
+        self.assertEqual(commons_rows(), [])
+
+    def test_sharing_none_that_stopped_halfway_is_hidden_then_cleaned(self):
+        operations.record(self.a, sample_draft(title="Alpha shared"), self.git)
+        operations.record(self.b, sample_draft(scope="project", title="Beta own"), self.git)
+        with unittest.mock.patch.object(commons, "remove_project", side_effect=RuntimeError("stopped")):
+            with self.assertRaises(RuntimeError):
+                operations.set_sharing("alpha", "none")
+        self.assertEqual([r["title"] for r in commons_rows()], ["Alpha shared"])
+        with queries.reading(self.b, self.git) as view:
+            seen = [r["title"] for r in queries.recall_rows(view, search.Filters(query="alpha shared"), None)]
+            self.assertEqual(seen, [])
+            assert view.stores.own is not None
+            self.assertEqual(queries.id_pool(view), project_store.decision_ids(view.stores.own.conn))
+        operations.record(self.a, sample_draft(scope="project", title="Next alpha command"), self.git)
+        self.assertEqual(commons_rows(), [])
+
     def test_unknown_value(self):
         with self.assertRaisesRegex(operations.ToolError, "tech, none"):
             operations.set_sharing("alpha", "team")
+
+
+class LinkTests(StoreCase):
+    def test_link_to_an_unshared_decision_is_not_projected(self):
+        (private,) = operations.record(self.a, sample_draft(scope="project", title="Private base"), self.git)
+        operations.record(self.a, sample_draft(title="Shared on top", links=[{"kind": "depends_on", "to": private["id"]}]),
+                          self.git)
+        store = stores.open_store(base.commons_path(), "commons")
+        try:
+            self.assertEqual(store.conn.execute("SELECT count(*) FROM entry_links").fetchone()[0], 0)
+        finally:
+            store.close()
+        self.assertNotIn(private["id"].encode(), commons_bytes())
 
 
 class HelperTests(unittest.TestCase):

@@ -85,6 +85,32 @@ class MatchTests(StoreCase):
         (project,) = self.listing().values()
         self.assertEqual(project[0]["remote"], "example.com/acme/alpha")
 
+    def test_checkout_without_origin_of_a_repository_and_its_fork_is_refused(self):
+        fork, bare = self.home / "fork", self.home / "no-origin"
+        fork.mkdir(), bare.mkdir()
+        git = repos(fake_repo(self.a, ["R"], "git@example.com:acme/alpha.git"),
+                    fake_repo(fork, ["R"], "git@example.com:someone/alpha.git"), fake_repo(bare, ["R"]))
+        operations.record(self.a, sample_draft(), git)
+        operations.record(fork, sample_draft(), git)
+        with self.assertRaisesRegex(operations.ToolError, "several projects.*git remote add origin"):
+            operations.record(bare, sample_draft(), git)
+        with self.assertRaisesRegex(operations.ToolError, "several projects"):
+            self.project_of(bare, git)
+        self.assertEqual(len(self.listing()), 2)
+
+    def test_folder_already_seen_keeps_its_project_when_the_history_is_shared(self):
+        upstream, fork = self.home / "upstream", self.home / "fork"
+        upstream.mkdir(), fork.mkdir()
+        local = FakeGit(fake_repo(self.a, ["R"]))
+        operations.record(self.a, sample_draft(), local)
+        git = repos(fake_repo(self.a, ["R"]), fake_repo(upstream, ["R"], "git@example.com:acme/alpha.git"),
+                    fake_repo(fork, ["R"], "git@example.com:someone/alpha.git"))
+        operations.record(upstream, sample_draft(), git)
+        operations.record(fork, sample_draft(), git)
+        first = self.project_of(upstream, git)
+        self.assertEqual(self.project_of(self.a, git), first)
+        self.assertNotEqual(self.project_of(fork, git), first)
+
     def test_shallow_clone_with_known_origin(self):
         shallow = self.home / "shallow"
         shallow.mkdir()

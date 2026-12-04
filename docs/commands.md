@@ -35,6 +35,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem recall` lists this project's decisions, best first.
 - `dmem recall --topic area-a --since 2026-11` filters by topic (topics below it included) and time; also `--until`,
   `--query TEXT`, `--problem TEXT`, `--status accepted|superseded|deprecated|retracted|any`, `--project P`.
+  Filters combine. With `--query` or `--problem`, the 200 best text matches in each store are taken from the
+  decisions that pass every other filter.
 - `dmem recall --as-of 2026-03-15` shows the decisions that were in effect on that date.
 - `dmem recall --topic area-a/item-a --page 2` shows the next page; `--budget 20` changes the page size.
 - `dmem show 7F3K --history` shows one decision with every field and every change to it.
@@ -49,7 +51,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - To see what an agent in a project gets, run `dmem recall --status any` there.
 - The server listens on this machine only (127.0.0.1), on a free port (`--port N` to choose one). It prints one JSON
   line with the page address (`--format text` prints the bare address) and opens it unless `--no-open` is given.
-  The address carries a one-time token that the page swaps for a session cookie; other web pages cannot reach it.
+  The address carries a token, valid until the server stops, that the page swaps for a session cookie. Other web
+  pages cannot reach the server; keep the address to yourself while it runs.
 - It stops on Ctrl+C, or by itself after 30 minutes without requests (`--idle 10` for 10 minutes).
 
 ## Exporting, backing up, rebuilding
@@ -58,8 +61,10 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   one Markdown document; `dmem export --format adr -o docs/adr` writes one ADR-style Markdown file per decision.
 - `dmem export --all --format jsonl -o all.jsonl` exports every project (an owner command; it needs `-o`).
 - `dmem backup` copies every store into a dated folder under `backups/` (the newest 10 are kept).
-- `dmem restore backups/20261201T090000Z --project alpha` restores one project's store (or all stores without
-  `--project`); a safety backup is taken first.
+- `dmem restore backups/20261201T090000Z --project alpha` restores one project's store; a safety backup is taken
+  first. Without `--project` it restores every store, and the live stores become exactly the backup's set: a
+  project store the backup does not have is removed (it stays in the safety backup). If a copy fails, the safety
+  backup is put back. If a restore is stopped partway, restore the safety backup to get the previous state.
 - `dmem rebuild` rebuilds this project's derived tables from its events; `dmem rebuild --all` rebuilds every project
   and the shared store.
 
@@ -67,8 +72,11 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 
 - `dmem project list` lists this project and the projects that share; `dmem project list --all` lists every project.
 - `dmem project show alpha` shows a project's identity and every folder it was seen in.
-- `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely;
-  `dmem project set alpha sharing tech` shares its technology decisions again.
+- `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely, from that
+  moment on; `dmem project set alpha sharing tech` shares its technology decisions again.
+- A repository and its fork are separate projects (their `origin` differs). A checkout of the same history without
+  an `origin` joins the project it was last seen in; if it could belong to several, the command stops and asks for
+  `git remote add origin URL`.
 
 ## What crosses projects
 

@@ -1,8 +1,9 @@
 """Finding decisions inside one store: full-text relevance, topic trees, and the shared filters.
 
-Works on a project store (`decisions`) or the commons (`entries`). Text queries run the FTS match first in a limited
-subquery and only then join and filter (a direct join can make SQLite re-run the match per row). Without FTS5 a
-built-in BM25 scorer gives the same kind of ranking.
+Works on a project store (`decisions`) or the commons (`entries`). Text queries run the FTS match first, in a
+materialized subquery, and only then join and filter (a direct join can make SQLite re-run the match per row).
+Every other filter applies before the text limit, so the best `TEXT_LIMIT` matches are always matches that pass
+every filter. Without FTS5 a built-in BM25 scorer gives the same kind of ranking.
 """
 from __future__ import annotations
 
@@ -56,7 +57,7 @@ def match_scores(conn: sqlite3.Connection, kind: str, text: str, column: str | N
 
 
 def fallback_scores(conn: sqlite3.Connection, kind: str, text: str, column: str | None = None,
-                    limit: int = TEXT_LIMIT) -> dict[str, float]:
+                    limit: int | None = TEXT_LIMIT) -> dict[str, float]:
     """BM25 computed in Python, for SQLite builds without FTS5 (same prefix-matching rule)."""
     wanted = terms(text)
     columns = [column] if column else ["title", "problem", "decision"]
@@ -74,7 +75,7 @@ def fallback_scores(conn: sqlite3.Connection, kind: str, text: str, column: str 
             if freq:
                 norm = freq * (K1 + 1) / (freq + K1 * (1 - B + B * len(docs[doc_id]) / average))
                 scores[doc_id] = scores.get(doc_id, 0.0) + idf * norm
-    best = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+    best = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]  # limit None keeps every match
     return dict(best)
 
 
@@ -99,7 +100,7 @@ class Filters:
     as_of: tuple[str, str] | None = None
     status: str = "accepted"
     project_id: str | None = None
-    exclude_project: str | None = None
+    exclude_projects: tuple[str, ...] = ()
 
 
 def _where(kind: str, f: Filters, conn: sqlite3.Connection) -> tuple[list[str], list[Any]]:
@@ -126,34 +127,57 @@ def _where(kind: str, f: Filters, conn: sqlite3.Connection) -> tuple[list[str], 
     if kind == "commons" and f.project_id:
         clauses.append("t.project_id = ?")
         params.append(f.project_id)
-    if kind == "commons" and f.exclude_project:
-        clauses.append("t.project_id != ?")
-        params.append(f.exclude_project)
+    if kind == "commons" and f.exclude_projects:
+        clauses.append(f"t.project_id NOT IN ({', '.join('?' * len(f.exclude_projects))})")
+        params += list(f.exclude_projects)
     return clauses, params
 
 
 def candidates(conn: sqlite3.Connection, kind: str, f: Filters) -> list[dict[str, Any]]:
-    """Rows of this store that pass every filter, each with `text_score` (0 without a text filter) and `topics`."""
+    """Rows of this store that pass every filter, each with `text_score` (0 without a text filter) and `topics`.
+
+    With a text filter, the best `TEXT_LIMIT` rows by text score among the rows that pass every other filter.
+    """
     clauses, params = _where(kind, f, conn)
+    texts = [(text, column) for text, column in ((f.query, None), (f.problem, "problem")) if text]
+    if texts and not has_fts(conn, kind):
+        return _fallback_candidates(conn, kind, texts, clauses, params)
+    queries = [fts_query(text, column) for text, column in texts]
+    if any(q is None for q in queries):
+        return []
+    table, fts = TABLES[kind]
+    ctes = [f"m{i} AS MATERIALIZED (SELECT rowid, bm25({fts}) AS score FROM {fts} WHERE {fts} MATCH ?)"
+            for i in range(len(queries))]
+    joins = "".join(f" JOIN m{i} ON m{i}.rowid = t.rid" for i in range(len(queries)))
+    score = " + ".join(f"-m{i}.score" for i in range(len(queries))) or "0.0"
+    sql = (("WITH " + ", ".join(ctes) + " ") if ctes else "") + f"SELECT t.*, {score} AS text_score FROM {table} t{joins}"
+    sql += (" WHERE " + " AND ".join(clauses) if clauses else "")
+    sql += " ORDER BY text_score DESC, t.id LIMIT ?" if queries else ""
+    return [_item(conn, kind, row) for row in conn.execute(sql, [*queries, *params, *([TEXT_LIMIT] if queries else [])])]
+
+
+def _item(conn: sqlite3.Connection, kind: str, row: sqlite3.Row, score: float | None = None) -> dict[str, Any]:
+    """One result row as a dict, with its rejected list decoded, its text score and its topics."""
+    item = {k: row[k] for k in row.keys() if k not in ("rid", "text_score")}
+    item["rejected"] = json.loads(item["rejected"])
+    item["text_score"] = float(row["text_score"]) if score is None else score
+    item["topics"] = entry_topics(conn, kind, item["id"])
+    return item
+
+
+def _fallback_candidates(conn: sqlite3.Connection, kind: str, texts: list[tuple[str, str | None]],
+                         clauses: list[str], params: list[Any]) -> list[dict[str, Any]]:
+    """`candidates` without FTS5: score every row in Python, keep those passing the filters, then the best ones."""
     scores: dict[str, float] | None = None
-    for text, column in ((f.query, None), (f.problem, "problem")):
-        if text:
-            found = match_scores(conn, kind, text, column)
-            scores = found if scores is None else {k: v + found[k] for k, v in scores.items() if k in found}
-    if scores is not None:
-        if not scores:
-            return []
-        clauses.append(f"t.id IN ({', '.join('?' * len(scores))})")
-        params += list(scores)
+    for text, column in texts:
+        found = fallback_scores(conn, kind, text, column, limit=None)
+        scores = found if scores is None else {k: v + found[k] for k, v in scores.items() if k in found}
+    if not scores:
+        return []
     sql = f"SELECT * FROM {TABLES[kind][0]} t" + (" WHERE " + " AND ".join(clauses) if clauses else "")
-    rows = []
-    for row in conn.execute(sql, params).fetchall():
-        item = {k: row[k] for k in row.keys() if k != "rid"}
-        item["rejected"] = json.loads(item["rejected"])
-        item["text_score"] = (scores or {}).get(item["id"], 0.0)
-        item["topics"] = entry_topics(conn, kind, item["id"])
-        rows.append(item)
-    return rows
+    rows = [r for r in conn.execute(sql, params).fetchall() if r["id"] in scores]
+    rows.sort(key=lambda r: (-scores[r["id"]], r["id"]))
+    return [_item(conn, kind, r, scores[r["id"]]) for r in rows[:TEXT_LIMIT]]
 
 
 def entry_topics(conn: sqlite3.Connection, kind: str, item_id: str) -> list[str]:

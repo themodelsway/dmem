@@ -26,6 +26,29 @@ class SearchCase(StoreCase):
         return [r["title"] for r in sorted(rows, key=lambda r: -r["text_score"])]
 
 
+class FilterBeforeLimitTests(StoreCase):
+    def setUp(self):
+        super().setUp()
+        crowd = [sample_draft(title=f"Queue choice {n}", problem="How should the queue run?",
+                              decision="Queue jobs in the queue table.", topics=["topic-b"])
+                 for n in range(search.TEXT_LIMIT + 1)]
+        target = sample_draft(title="Option for workers", decision="Workers read one queue at a time, in order.",
+                              topics=["topic-z"])
+        operations.record(self.a, [*crowd, target], self.git)
+        self.store = project_store(self.a, self.git)
+        self.addCleanup(self.store.close)
+
+    def test_a_weak_text_match_that_passes_the_filter_is_kept(self):
+        for fts in (True, False):
+            with self.subTest(fts=fts), mock.patch.object(search, "has_fts", return_value=fts):
+                rows = search.candidates(self.store.conn, "project", search.Filters(query="queue", topic="topic-z"))
+                self.assertEqual([r["title"] for r in rows], ["Option for workers"])
+
+    def test_the_limit_counts_only_rows_that_pass_the_filters(self):
+        rows = search.candidates(self.store.conn, "project", search.Filters(query="queue"))
+        self.assertEqual(len(rows), search.TEXT_LIMIT)
+
+
 class TextTests(SearchCase):
     def test_keyword_query_finds_by_prefix_and_ranks(self):
         found = self.titles(query="refresh token lifetime")

@@ -80,7 +80,9 @@ def cmd_backup(args: argparse.Namespace) -> None:
 def cmd_restore(args: argparse.Namespace) -> None:
     """Restore from a backup folder (all stores, or one project's)."""
     done = backup.restore(common.user_path(args.backup), args.project)
-    print(f"Restored {', '.join(done['restored'])}. A safety backup is at {done['safety_backup']}; "
+    removed = (f" Removed {len(done['removed'])} project store(s) the backup does not have; they are in the safety "
+               "backup." if done["removed"] else "")
+    print(f"Restored {', '.join(done['restored'])}.{removed} A safety backup is at {done['safety_backup']}; "
           f"the commons holds {done['commons_entries']} shared entries.")
 
 

@@ -2,8 +2,10 @@
 import json
 import sqlite3
 import time
+from pathlib import Path
+from unittest import mock
 
-from dmem import base, stores
+from dmem import backup, base, operations, stores
 from tests.cli.support import CliCase
 from tests.support import sample_draft
 
@@ -106,6 +108,23 @@ class LedgerTests(CliCase):
             holder.execute("ROLLBACK")
             holder.close()
 
+    def test_reader_does_not_wait_when_the_commons_is_behind_and_locked(self):
+        self.record(self.a)
+        with mock.patch.object(operations, "_project_changes", side_effect=RuntimeError("stopped")):
+            self.assertEqual(self.dmem("record", "-", "--cwd", self.a, stdin=json.dumps(sample_draft(title="Behind")))[0], 1)
+        holder = sqlite3.connect(base.commons_path(), isolation_level=None)
+        holder.execute("BEGIN IMMEDIATE")
+        try:
+            started = time.monotonic()
+            out = self.json_of("recall", "--cwd", self.a)
+            self.assertLess(time.monotonic() - started, 2.0)
+            self.assertEqual(len(out["items"]), 2)
+        finally:
+            holder.execute("ROLLBACK")
+            holder.close()
+        self.json_of("recall", "--cwd", self.a)
+        self.assertEqual(len(self.json_of("recall", "--query", "behind", "--cwd", self.b)["items"]), 1)
+
     def test_rebuild_keeps_everything(self):
         first = self.record(self.a)
         self.record(self.a, links=[{"kind": "supersedes", "to": first["id"]}])
@@ -132,6 +151,54 @@ class LedgerTests(CliCase):
         self.assertIn(alpha, err)
         self.assertIn("dmem restore", err)
         self.assertEqual(len(self.json_of("recall", "--cwd", self.b)["items"]), 1)
+
+
+class RestoreTests(CliCase):
+    def take_backup(self) -> Path:
+        self.assertEqual(self.dmem("backup")[0], 0)
+        return max(p for p in base.backups_dir().iterdir() if "before-restore" not in p.name)
+
+    def test_full_restore_removes_a_project_made_after_the_backup(self):
+        self.record(self.a)
+        folder = self.take_backup()
+        self.record(self.b, title="Made after the backup")
+        code, out, err = self.dmem("restore", folder)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Removed 1 project store", out)
+        self.assertEqual(len(stores.project_ids_on_disk()), 1)
+        self.assertEqual(self.json_of("recall", "--cwd", self.b)["items"], [])
+        safety = next(p for p in base.backups_dir().iterdir() if "before-restore" in p.name)
+        self.assertEqual(len(list((safety / "projects").glob("*/store.sqlite"))), 2)
+
+    def test_failed_restore_puts_the_previous_state_back(self):
+        self.record(self.a)
+        folder = self.take_backup()
+        self.record(self.a, title="Second, after the backup")
+        self.record(self.b, title="Beta, after the backup")
+        real, calls = backup._copy_in, []
+
+        def failing(files):
+            calls.append(1)
+            if len(calls) == 1:
+                first = dict([next(iter(files.items()))])
+                real(first)
+                raise OSError("disk full")
+            real(files)
+
+        with mock.patch.object(backup, "_copy_in", side_effect=failing):
+            code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 1)
+        self.assertIn("put back", err)
+        self.assertEqual(len(self.json_of("recall", "--cwd", self.a)["items"]), 2)
+        self.assertEqual(len(self.json_of("recall", "--cwd", self.b)["items"]), 1)
+
+    def test_backup_without_a_registry_is_not_a_full_backup(self):
+        self.record(self.a)
+        folder = self.take_backup()
+        (folder / "registry.sqlite").unlink()
+        code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 1)
+        self.assertIn("not a full backup", err)
 
 
 class LinkTests(CliCase):

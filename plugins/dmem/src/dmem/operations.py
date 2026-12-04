@@ -105,7 +105,7 @@ def writing(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[Session]:
         project = registry.project(opened.registry.conn, project_id)
         assert project is not None
         session = Session(opened, project, identity)
-        commons.reconcile(session.own, opened.commons, project)
+        commons.reconcile(session.own, opened.commons, opened.registry, project)
         yield session
 
 
@@ -122,7 +122,7 @@ def writing_project(project_id: str) -> Iterator[Session]:
         if project is None or opened.own is None:
             raise ToolError(f"No project with id {project_id} has decisions.")
         session = Session(opened, project, None)
-        commons.reconcile(session.own, opened.commons, project)
+        commons.reconcile(session.own, opened.commons, opened.registry, project)
         yield session
 
 
@@ -135,10 +135,9 @@ def _session(place: Place, git: GitRunner) -> AbstractContextManager[Session]:
     return writing(place, git) if isinstance(place, Path) else writing_project(place)
 
 
-def _project_changes(session: Session, decision_ids: list[str]) -> None:
-    """After a commit: update the commons entries of the changed decisions and the projection marker."""
-    commons.project_decisions(session.stores.commons, session.own, session.project, decision_ids)
-    commons.mark(session.own, session.stores.commons)
+def _project_changes(session: Session) -> None:
+    """After a commit: catch the commons up with every event not yet projected, this session's included."""
+    commons.reconcile(session.own, session.stores.commons, session.stores.registry, session.project)
 
 
 # ---------------------------------------------------------------- record
@@ -228,7 +227,7 @@ def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git) -> list[dict[
             for draft in drafts:
                 data = recorded_data(conn, draft, identity)
                 stored.append(events.append(conn, "decision.recorded", data["decision"]["id"], data, apply))
-        _project_changes(session, [d for e in stored for d in commons.touched(e)])
+        _project_changes(session)
     return [{"id": e["data"]["decision"]["id"], "title": e["data"]["decision"]["title"],
              "project": session.project["name"]} for e in stored]
 
@@ -266,7 +265,7 @@ def _change(place: Place, id_text: str, kind: str, build: Build, git: GitRunner,
             data = build(conn, row)
             event = None if data is None else events.append(conn, kind, decision_id, data, stores.applier("project"))
         if event is not None:
-            _project_changes(session, commons.touched(event))
+            _project_changes(session)
         return project_store.decision(session.own.conn, decision_id) or {}, event is not None
 
 
@@ -397,8 +396,7 @@ def set_sharing(ref: str, value: str) -> dict[str, Any]:
         elif base.project_store_path(project["id"]).exists():
             own = stores.open_store(base.project_store_path(project["id"]), "project")
             try:
-                commons.project_decisions(commons_store, own, project, project_store.decision_ids(own.conn))
-                commons.mark(own, commons_store)
+                commons.project_all(own, commons_store, registry_store, project)
             finally:
                 own.close()
         return project
@@ -422,7 +420,7 @@ def rebuild_all() -> int:
     registry_store, commons_store = stores.open_shared()
     try:
         by_id = {p["id"]: p for p in registry.projects(registry_store.conn)}
-        return commons.rebuild_all(commons_store, by_id)
+        return commons.rebuild_all(commons_store, registry_store, by_id)
     finally:
         registry_store.close()
         commons_store.close()
@@ -433,7 +431,5 @@ def rebuild_one(cwd: Path, git: GitRunner = projects.run_git) -> int:
     with writing(cwd, git) as session:
         with session.own.transaction(write=True):
             count = stores.rebuild_derived(session.own)
-        commons.project_decisions(session.stores.commons, session.own, session.project,
-                                  project_store.decision_ids(session.own.conn))
-        commons.mark(session.own, session.stores.commons)
+        commons.project_all(session.own, session.stores.commons, session.stores.registry, session.project)
         return count

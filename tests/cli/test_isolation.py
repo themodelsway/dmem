@@ -94,6 +94,18 @@ class NoLeakTests(CliCase):
                     self.assertNotIn('"p4"', text)
 
 
+class SharedLinkTests(CliCase):
+    def test_link_to_a_decision_made_private_later_is_not_shown_and_trace_still_works(self):
+        base_item = self.record(self.a, title="Base choice")
+        top = self.record(self.a, title="Choice on top", links=[{"kind": "supersedes", "to": base_item["id"]}])
+        self.json_of("edit", base_item["id"], "scope", "project", "--cwd", self.a)
+        card = self.json_of("show", top["id"], "--cwd", self.b)["items"][0]
+        self.assertNotIn(base_item["id"], json.dumps(card))
+        code, out, err = self.dmem("trace", top["id"], "--cwd", self.b)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn(base_item["id"], out)
+
+
 class ProjectCommandTests(CliCase):
     def test_private_project_hidden_without_all(self):
         self.record(self.a)

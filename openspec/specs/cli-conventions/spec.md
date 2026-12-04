@@ -93,7 +93,7 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 - **THEN** the backup completes, and every copied store passes SQLite's integrity check
 
 ### Requirement: Restore
-`dmem restore BACKUP [--project P]` SHALL first back up the current state, then replace either all stores or only project P's store with the copies from BACKUP. It SHALL then rebuild the commons, and report what it replaced.
+`dmem restore BACKUP [--project P]` SHALL check every store it will copy, then back up the current state, then replace either all stores or only project P's store with the copies from BACKUP. It SHALL then rebuild the commons, and report what it replaced and removed. If a copy fails, it SHALL put the safety backup back and exit 1. If the process is stopped partway, restoring the safety backup recovers the previous state.
 
 #### Scenario: Restore one project
 - **WHEN** `dmem restore backups/2026-12-01T0900 --project project-b` is run
@@ -102,6 +102,21 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 #### Scenario: Unknown backup
 - **WHEN** the named backup folder does not exist or holds no stores
 - **THEN** nothing is changed, and stderr names the folder
+
+#### Scenario: Copy fails partway
+- **WHEN** a copy fails during `dmem restore BACKUP`
+- **THEN** the stores are put back from the safety backup, and the command exits 1 naming that backup
+
+### Requirement: Full restore replaces the whole set
+A restore without `--project` SHALL make the live stores exactly BACKUP's set. It SHALL refuse a BACKUP without a registry, and SHALL remove each live project store that BACKUP does not have, which stays in the safety backup.
+
+#### Scenario: Full restore after a new project
+- **WHEN** project gamma was created after BACKUP was taken, and `dmem restore BACKUP` is run
+- **THEN** gamma's store is removed from the live stores and kept in the safety backup, and the report says so
+
+#### Scenario: Backup without a registry
+- **WHEN** BACKUP holds project stores but no registry, and `dmem restore BACKUP` is run
+- **THEN** it exits 1 saying it is not a full backup, and nothing is changed
 
 ### Requirement: Repository holds nothing personal
 Committed files SHALL NOT contain the contributor's home path, user name, email address or real decision data. A test SHALL fail if they do.

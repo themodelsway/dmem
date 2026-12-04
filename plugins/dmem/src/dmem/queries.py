@@ -1,7 +1,9 @@
 """The read path: what the current project can see, ranked and shaped for output.
 
 A read opens only the current project's store (when it has one), the commons and the registry. Items from other
-projects always come from the commons, so they are always shareable tech decisions.
+projects always come from the commons, so they are always shareable tech decisions. Commons entries of a project
+whose sharing is now `none` are never shown, even while the commons still holds them, and links between entries
+are shown only when both ends are visible.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ class View:
 
     stores: Stores
     project: dict[str, Any] | None
+    hidden: frozenset[str] = frozenset()   # projects whose commons entries this view never shows
 
     @property
     def project_id(self) -> str | None:
@@ -47,8 +50,26 @@ def reading(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[View]:
                                 "restore it with `dmem restore`.")
     with stores.open_for(project_id) as opened:
         if opened.own is not None and project is not None:
-            commons.reconcile(opened.own, opened.commons, project)
-        yield View(opened, project)
+            _catch_up(opened, project)
+        yield View(opened, project, _hidden(opened.registry, project_id))
+
+
+def _catch_up(opened: Stores, project: dict[str, Any]) -> None:
+    """Catch this project's commons projection up, but only when no other session holds a lock (readers never
+    wait); when one does, the next command in this project catches up instead."""
+    assert opened.own is not None
+    try:
+        with opened.own.no_wait(), opened.commons.no_wait():
+            commons.reconcile(opened.own, opened.commons, opened.registry, project)
+    except stores.StoreBusy:
+        return
+
+
+def _hidden(registry_store: stores.Store, project_id: str | None) -> frozenset[str]:
+    """The projects whose commons entries a view never shows: its own (read from its store) and every project whose
+    sharing is `none` now, whatever the commons still holds."""
+    unshared = {p["id"] for p in registry.projects(registry_store.conn) if p["sharing"] == "none"}
+    return frozenset(unshared | ({project_id} if project_id else set()))
 
 
 # ---------------------------------------------------------------- rows
@@ -63,7 +84,7 @@ def _own_rows(view: View, filters: search.Filters) -> list[dict[str, Any]]:
 
 
 def _commons_rows(view: View, filters: search.Filters) -> list[dict[str, Any]]:
-    filters.exclude_project = view.project_id
+    filters.exclude_projects = tuple(sorted(view.hidden))
     rows = search.candidates(view.stores.commons.conn, "commons", filters)
     for row in rows:
         row.update(origin=render.OTHER, scope="tech")
@@ -73,8 +94,8 @@ def _commons_rows(view: View, filters: search.Filters) -> list[dict[str, Any]]:
 def id_pool(view: View) -> list[str]:
     """Every decision id visible to this view (own decisions and other projects' commons entries)."""
     own = project_store.decision_ids(view.stores.own.conn) if view.stores.own else []
-    others = [r[0] for r in view.stores.commons.conn.execute("SELECT id FROM entries WHERE project_id IS NOT ?",
-                                                             (view.project_id,))]
+    others = [r[0] for r in view.stores.commons.conn.execute("SELECT id, project_id FROM entries")
+              if r[1] not in view.hidden]
     return own + others
 
 
@@ -127,8 +148,8 @@ def find(view: View, id_text: str) -> dict[str, Any]:
     own = project_store.decision(view.stores.own.conn, decision_id) if view.stores.own else None
     if own is not None and view.project is not None:
         return {**own, "origin": render.THIS, "project_name": view.project["name"], "project_id": view.project["id"]}
-    rows = search.candidates(view.stores.commons.conn, "commons", search.Filters(status="any"))
-    row = next(r for r in rows if r["id"] == decision_id)
+    filters = search.Filters(status="any", exclude_projects=tuple(sorted(view.hidden)))
+    row = next(r for r in search.candidates(view.stores.commons.conn, "commons", filters) if r["id"] == decision_id)
     return {**row, "origin": render.OTHER, "scope": "tech"}
 
 
@@ -153,10 +174,14 @@ def links_of(view: View, row: dict[str, Any]) -> dict[str, list[str]]:
         return project_store.links_of(view.stores.own.conn, row["id"])
     conn = view.stores.commons.conn
     out: dict[str, list[str]] = {}
-    for kind, to_id in conn.execute("SELECT kind, to_id FROM entry_links WHERE from_id = ? ORDER BY to_id", (row["id"],)):
-        out.setdefault(kind, []).append(to_id)
-    for kind, from_id in conn.execute("SELECT kind, from_id FROM entry_links WHERE to_id = ? ORDER BY from_id", (row["id"],)):
-        out.setdefault(project_store.LINK_BACK[kind], []).append(from_id)
+    for kind, to_id, project_id in conn.execute("""SELECT l.kind, l.to_id, e.project_id FROM entry_links l
+            JOIN entries e ON e.id = l.to_id WHERE l.from_id = ? ORDER BY l.to_id""", (row["id"],)):
+        if project_id not in view.hidden:
+            out.setdefault(kind, []).append(to_id)
+    for kind, from_id, project_id in conn.execute("""SELECT l.kind, l.from_id, e.project_id FROM entry_links l
+            JOIN entries e ON e.id = l.from_id WHERE l.to_id = ? ORDER BY l.from_id""", (row["id"],)):
+        if project_id not in view.hidden:
+            out.setdefault(project_store.LINK_BACK[kind], []).append(from_id)
     return out
 
 
@@ -186,7 +211,7 @@ def neighbours(view: View, row: dict[str, Any], kind: str) -> list[dict[str, Any
 
 def same_problem_elsewhere(view: View, row: dict[str, Any]) -> list[dict[str, Any]]:
     """Commons entries of other projects that answer the same (shared) Problem."""
-    filters = search.Filters(status="any", exclude_project=view.project_id)
+    filters = search.Filters(status="any", exclude_projects=tuple(sorted(view.hidden)))
     problem = commons.shared_problem_id(row["problem"])
     return [{**r, "origin": render.OTHER, "scope": "tech"} for r in search.candidates(view.stores.commons.conn,
                                                                                       "commons", filters)

@@ -141,4 +141,3 @@ class WheelTests(unittest.TestCase):
             names = set(zipfile.ZipFile(wheel.path).namelist())
         for name in ("index.html", "app.js", "app.css"):
             self.assertIn(f"dmem/ui/static/{name}", names)
-

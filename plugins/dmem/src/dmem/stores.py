@@ -95,6 +95,15 @@ class Store:
         except sqlite3.DatabaseError as exc:
             raise StoreDamaged(f"{_shown(self.path)} is damaged ({exc}); restore it with `dmem restore`.") from exc
 
+    @contextlib.contextmanager
+    def no_wait(self) -> Iterator[None]:
+        """Inside the block, a lock held by another session fails at once (StoreBusy) instead of being waited for."""
+        self.conn.execute("PRAGMA busy_timeout=0")
+        try:
+            yield
+        finally:
+            self.conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+
     def meta_get(self, key: str, default: Any = None) -> Any:
         """A value from the meta table, or `default`."""
         row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()

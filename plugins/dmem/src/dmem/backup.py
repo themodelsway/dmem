@@ -5,7 +5,9 @@
   backups/<UTC timestamp>/projects/<project id>/store.sqlite
 
 Restore always takes a safety backup first, copies into the live files page by page (other sessions simply wait),
-and then rebuilds the commons. Only the newest `backups_keep` folders are kept.
+and then rebuilds the commons. A full restore makes the live stores exactly the backup's set: a project store the
+backup does not have is removed (it stays in the safety backup). If any step fails, the safety backup is copied
+back, so the stores are never left part old, part new. Only the newest `backups_keep` folders are kept.
 """
 from __future__ import annotations
 
@@ -75,7 +77,17 @@ def backup(label: str = "") -> dict[str, Any]:
         ToolError: a store was busy for too long or could not be copied (the partial folder is removed).
     """
     operations.require_init()
-    folder = _new_folder(label)
+    folder = _backup_into(_new_folder(label))
+    prune(config.load()["backups_keep"])
+    return {"folder": hide_home(str(folder)), "files": sorted(live_files()), "path": folder}
+
+
+def _backup_into(folder: Path) -> Path:
+    """Copy every live store into `folder` (removed again when a copy fails); return the folder.
+
+    Raises:
+        ToolError: a store was busy for too long or could not be copied.
+    """
     try:
         for rel, path in live_files().items():
             target_path = folder / rel
@@ -86,8 +98,7 @@ def backup(label: str = "") -> dict[str, Any]:
     except (OSError, sqlite3.Error) as exc:
         shutil.rmtree(folder, ignore_errors=True)
         raise ToolError(f"Backup failed ({exc}); nothing was kept.") from exc
-    prune(config.load()["backups_keep"])
-    return {"folder": hide_home(str(folder)), "files": sorted(live_files())}
+    return folder
 
 
 def prune(keep: int) -> list[str]:
@@ -129,7 +140,8 @@ def restore(folder: Path, project_ref: str | None = None) -> dict[str, Any]:
     """Restore all stores, or only one project's, from a backup folder; a safety backup is taken first.
 
     Raises:
-        ToolError: the folder is missing or damaged, or the project is not in it; nothing is changed then.
+        ToolError: the folder is missing or damaged, or does not hold what is asked for; nothing is changed then.
+            Or a copy failed; the safety backup was then put back.
     """
     operations.require_init()
     files = _backup_files(folder)
@@ -137,17 +149,49 @@ def restore(folder: Path, project_ref: str | None = None) -> dict[str, Any]:
         files = {rel: path for rel, path in files.items() if rel == f"projects/{_project_id(project_ref)}/store.sqlite"}
         if not files:
             raise ToolError(f"The backup has no store for project {project_ref}; nothing was changed.")
+    elif "registry.sqlite" not in files:
+        raise ToolError(f"{hide_home(str(folder))} holds no registry, so it is not a full backup; nothing was changed.")
     for path in files.values():
         _check(path)
     safety = backup("before-restore")
+    extra = [] if project_ref is not None else [rel for rel in live_files() if rel.startswith("projects/") and rel not in files]
+    try:
+        _copy_in(files)
+        for rel in extra:
+            _remove_store(base.home() / rel)
+    except (OSError, sqlite3.Error) as exc:
+        _put_back(safety["path"])
+        raise ToolError(f"Restore failed ({exc}); the stores were put back from {safety['folder']}.") from exc
+    entries = operations.rebuild_all()
+    return {"restored": sorted(files), "removed": sorted(extra), "safety_backup": safety["folder"],
+            "commons_entries": entries}
+
+
+def _copy_in(files: dict[str, Path]) -> None:
+    """Copy each backed-up store over its live file (created when missing)."""
     for rel, path in files.items():
         live = base.home() / rel
         live.parent.mkdir(parents=True, exist_ok=True)
         with contextlib.closing(sqlite3.connect(path)) as source, \
                 contextlib.closing(sqlite3.connect(live, timeout=stores.BUSY_TIMEOUT_MS / 1000)) as target:
             copy_database(source, target)
-    entries = operations.rebuild_all()
-    return {"restored": sorted(files), "safety_backup": safety["folder"], "commons_entries": entries}
+
+
+def _remove_store(store_file: Path) -> None:
+    """Delete a live store file and its SQLite side files."""
+    for suffix in ("", "-wal", "-shm"):
+        store_file.with_name(store_file.name + suffix).unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        store_file.parent.rmdir()                      # the project's folder, when nothing else is in it
+
+
+def _put_back(safety: Path) -> None:
+    """After a failed restore: make the live stores the safety backup's set again."""
+    files = _backup_files(safety)
+    _copy_in(files)
+    for rel in live_files():
+        if rel.startswith("projects/") and rel not in files:
+            _remove_store(base.home() / rel)
 
 
 def _project_id(ref: str) -> str:

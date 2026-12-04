@@ -11,7 +11,7 @@ from dmem.cli import args as shared
 def _counts(view: queries.View, every: bool) -> dict[str, int]:
     """{project id: decision count}: own store for this project, commons entries for others, stores with --all."""
     counts = {r[0]: r[1] for r in view.stores.commons.conn.execute(
-        "SELECT project_id, count(*) FROM entries GROUP BY project_id")}
+        "SELECT project_id, count(*) FROM entries GROUP BY project_id") if r[0] not in view.hidden}
     if view.stores.own is not None and view.project_id:
         counts[view.project_id] = len(project_store.decision_ids(view.stores.own.conn))
     if every:

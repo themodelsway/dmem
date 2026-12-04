@@ -24,6 +24,17 @@ The commons store SHALL hold, for each `tech` decision of a project whose `shari
 - **WHEN** a `project`-scope decision is recorded
 - **THEN** the commons is unchanged
 
+### Requirement: Links cross only between visible decisions
+The commons SHALL hold a link only when both of its decisions are shareable when it is projected. A read SHALL show a link to or from another project's decision only when both ends are visible to that read, so a decision that later became `project` scope, was retracted, or belongs to a project with `sharing none` is never named, not even by its id.
+
+#### Scenario: Link to a private decision
+- **WHEN** a `tech` decision in project A depends on a `project`-scope decision of A, and project B shows the `tech` decision
+- **THEN** the card has no link to the private decision, and its id appears nowhere in the commons
+
+#### Scenario: Linked decision made private later
+- **WHEN** `tech` decision X supersedes `tech` decision Y in project A, Y is then edited to `scope project`, and `dmem trace X` runs in project B
+- **THEN** the trace succeeds and never names Y
+
 ### Requirement: Commands for a project open only its store and the commons
 A command answering for project B (record, show, recall, trace, export without `--all`, and later check and hooks) SHALL open only B's store, the commons and the registry. It SHALL NOT open any other project's store.
 
@@ -53,12 +64,34 @@ The commons SHALL be kept in step when a decision's scope or a project's sharing
 - **WHEN** a `tech` decision is edited to `scope project`
 - **THEN** its commons entry is removed in the same command
 
+### Requirement: Sharing none takes effect at once
+Once `sharing none` is stored for a project, no read in another project SHALL show that project's entries, even while the commons still holds them, for example after the command stopped before clearing the commons. A projection SHALL read the sharing setting after taking the commons write lock, so a session that started before the switch cannot put entries back. The next `dmem` command in that project SHALL remove any entries left behind.
+
+#### Scenario: Switch stopped halfway
+- **WHEN** `dmem project set A sharing none` stores the setting but stops before clearing the commons
+- **THEN** recall in project B shows none of A's entries, and the next command in A removes them from the commons
+
+#### Scenario: Writer started before the switch
+- **WHEN** a session in project A opened while sharing was `tech`, sharing is switched to `none`, and the session then projects its change
+- **THEN** the commons holds no entry of A
+
 ### Requirement: Commons reconciliation without crossing
-Each project's store SHALL record the last event projected into the commons. When a `dmem` command runs for project A and finds A's projection behind, it SHALL catch up from A's own events only. A process serving another project SHALL never repair A's projection.
+Each project's store SHALL record the last event projected into the commons, and SHALL only ever record an event that was read before that projection started, so an event another session committed meanwhile is never marked as projected. When a `dmem` command runs for project A and finds A's projection behind, it SHALL catch up from A's own events only. A process serving another project SHALL never repair A's projection.
 
 #### Scenario: Crash after commit
 - **WHEN** a `tech` decision committed in project A but the process stopped before updating the commons
 - **THEN** the next `dmem` command run in project A adds the missing commons entry
+
+#### Scenario: Another session's change during a projection
+- **WHEN** session 1 is projecting its change in project A, and session 2 commits a scope change in A and stops before projecting it
+- **THEN** the projection marker stays before session 2's event, and the next command in A removes the entry
+
+### Requirement: Reads catch up without waiting
+A command that only reads SHALL catch its project's projection up only when it can do so without waiting for another session's lock. Otherwise it SHALL answer without catching up and leave that to a later command.
+
+#### Scenario: Read while the commons is locked
+- **WHEN** project A's projection is behind, another session holds the commons write lock, and `dmem recall` runs in A
+- **THEN** recall answers without waiting, and a later command catches A's projection up
 
 ### Requirement: Commons is rebuildable
 The commons SHALL be derived data. `dmem rebuild --all` SHALL recreate it from every project store's events, applying the scope and sharing rules. Deleting the commons file SHALL lose nothing that this rebuild cannot restore.

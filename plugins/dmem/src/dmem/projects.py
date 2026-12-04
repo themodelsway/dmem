@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from dmem.base import ToolError
+
 GitRunner = Callable[[Sequence[str], Path], str | None]
 
 
@@ -100,13 +102,31 @@ def match(identity: Identity, known: list[dict[str, Any]], path_owner: str | Non
             if project["remote"] == identity.remote:
                 return project["id"]
         open_remote = [p for p in same_root if not p["remote"] or not identity.remote]
-        return open_remote[0]["id"] if open_remote else None
+        return _one_of(open_remote, path_owner)
     if identity.remote:
         for project in known:
             if project["remote"] == identity.remote and project["strength"] == "strong":
                 return project["id"]
     owner = next((p for p in known if p["id"] == path_owner), None)
     return owner["id"] if owner and owner["strength"] == "weak" else None
+
+
+def _one_of(candidates: list[dict[str, Any]], path_owner: str | None) -> str | None:
+    """The only candidate; with several, the one last seen at this folder.
+
+    Raises:
+        ToolError: several projects share this history and none was seen at this folder, so the folder could
+            belong to any of them (for example a checkout without `origin` of a repository and its fork).
+    """
+    if len(candidates) <= 1:
+        return candidates[0]["id"] if candidates else None
+    owned = [p for p in candidates if p["id"] == path_owner]
+    if owned:
+        return owned[0]["id"]
+    names = ", ".join(f"{p['name']} ({p['id']})" for p in candidates)
+    raise ToolError(f"This folder's git history belongs to several projects: {names}. Nothing was read or "
+                    "changed. Give the repository the `origin` of the project it belongs to (`git remote add origin "
+                    "URL`), then try again.")
 
 
 def thread_name(identity: Identity, thread: str | None) -> str:
