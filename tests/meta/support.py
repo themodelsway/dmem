@@ -24,3 +24,8 @@ def load(path: Path) -> dict:
 def rel(path: Path) -> str:
     """A path relative to the repository, for messages."""
     return str(path.relative_to(REPO_ROOT))
+
+
+def unbounded(requirements: list[str]) -> list[str]:
+    """The requirements that lack a lower (>=) or an upper (< or <=) version bound."""
+    return [r for r in requirements if ">=" not in r or "<" not in r.split(";")[0]]

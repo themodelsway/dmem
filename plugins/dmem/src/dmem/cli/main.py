@@ -7,6 +7,7 @@
   dmem trace 7F3K                   # its chain and neighbours; or: dmem trace --topic area-a/item-a
   dmem export --format adr -o docs/adr
   dmem project list                 # this project and the projects that share
+  dmem ui                           # browse and correct decisions in your web browser
 
 Output is JSON by default (for agents); add --format text for people.
 """
@@ -17,7 +18,7 @@ import sys
 from collections.abc import Sequence
 
 from dmem import common
-from dmem.cli import admin, project, read, write
+from dmem.cli import admin, project, read, ui, write
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     write.register(sub)
     read.register(sub)
     project.register(sub)
+    ui.register(sub)
     return parser
 
 

@@ -132,3 +132,37 @@ class LedgerTests(CliCase):
         self.assertIn(alpha, err)
         self.assertIn("dmem restore", err)
         self.assertEqual(len(self.json_of("recall", "--cwd", self.b)["items"]), 1)
+
+
+class LinkTests(CliCase):
+    def test_supersede_after_recording(self):
+        old = self.record(self.a, decided_at="2026-03-02")
+        new = self.record(self.a, title="Later choice", decided_at="2026-11-27")
+        out = self.json_of("link", new["short"], "--supersedes", old["short"], "--cwd", self.a)
+        self.assertEqual(out["items"][0]["id"], new["id"])
+        card = self.json_of("show", old["id"], "--cwd", self.a)["items"][0]
+        self.assertEqual(card["status"], "superseded")
+
+    def test_refusals_exit_1(self):
+        mine, theirs = self.record(self.a), self.record(self.b)
+        cases = [(("link", mine["short"], "--depends-on", theirs["id"]), "stay within one project"),
+                 (("link", mine["short"], "--reaffirms", mine["short"]), "cannot link to itself")]
+        for argv, message in cases:
+            with self.subTest(message=message):
+                code, _, err = self.dmem(*argv, "--cwd", self.a)
+                self.assertEqual(code, 1)
+                self.assertIn(message, err)
+
+    def test_repeat_says_the_link_exists_and_exits_0(self):
+        first, second = self.record(self.a), self.record(self.a, title="Second")
+        self.json_of("link", second["short"], "--depends-on", first["short"], "--cwd", self.a)
+        code, out, _ = self.dmem("link", second["short"], "--depends-on", first["short"], "--cwd", self.a,
+                                 "--format", "text")
+        self.assertEqual(code, 0)
+        self.assertIn("already exists", out)
+
+    def test_one_kind_is_required(self):
+        first = self.record(self.a)
+        code, _, err = self.dmem("link", first["short"], "--cwd", self.a)
+        self.assertEqual(code, 2)
+        self.assertIn("one of the arguments", err)

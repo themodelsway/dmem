@@ -1,18 +1,18 @@
-"""Subcommands that change decisions: record, edit, deprecate and retract (each one ledger event per decision)."""
+"""Subcommands that change decisions: record, edit, deprecate, retract and link (one event per decision change)."""
 from __future__ import annotations
 
 import argparse
 from typing import Any
 
-from dmem import common, operations, queries, render
+from dmem import common, model, operations, queries, render
 from dmem.cli import args as shared
 
 
-def _respond(args: argparse.Namespace, kind: str, decision_ids: list[str]) -> None:
-    """Print the changed decisions as listing items."""
+def _respond(args: argparse.Namespace, kind: str, decision_ids: list[str], **extra: Any) -> None:
+    """Print the changed decisions as listing items (with any extra fields, such as a note)."""
     with queries.reading(shared.folder(args)) as view:
         rows = [queries.find(view, d) for d in decision_ids]
-        shared.show(render.envelope(kind, view.project, queries.to_items(view, rows)), args.format)
+        shared.show(render.envelope(kind, view.project, queries.to_items(view, rows), **extra), args.format)
 
 
 def cmd_record(args: argparse.Namespace) -> None:
@@ -39,6 +39,14 @@ def cmd_retract(args: argparse.Namespace) -> None:
     _respond(args, "retract", [row["id"]])
 
 
+def cmd_link(args: argparse.Namespace) -> None:
+    """Link two recorded decisions of this project (supersedes, depends on or reaffirms)."""
+    kind, other = next((k, getattr(args, k)) for k in model.LINK_KINDS if getattr(args, k))
+    row, changed = operations.link(shared.folder(args), args.id, kind, other)
+    extra = {} if changed else {"note": "That link already exists; nothing was changed."}
+    _respond(args, "link", [row["id"]], **extra)
+
+
 def register(sub: Any) -> None:
     """Add the subcommands that change decisions."""
     p = sub.add_parser("record", help="store a decision (or a list) given as JSON")
@@ -58,7 +66,14 @@ def register(sub: Any) -> None:
     p = sub.add_parser("retract", help="mark a decision as recorded in error")
     p.add_argument("id", metavar="ID")
     p.set_defaults(fn=cmd_retract)
-    for name in ("record", "edit", "deprecate", "retract"):
+    p = sub.add_parser("link", help="link two recorded decisions of this project")
+    p.add_argument("id", metavar="ID", help="the later decision")
+    kinds = p.add_mutually_exclusive_group(required=True)
+    kinds.add_argument("--supersedes", metavar="OTHER", help="ID replaces OTHER (OTHER becomes superseded)")
+    kinds.add_argument("--depends-on", dest="depends_on", metavar="OTHER", help="ID builds on OTHER")
+    kinds.add_argument("--reaffirms", metavar="OTHER", help="ID confirms OTHER")
+    p.set_defaults(fn=cmd_link)
+    for name in ("record", "edit", "deprecate", "retract", "link"):
         parser = sub.choices[name]
         shared.add_cwd(parser)
         shared.add_format(parser)

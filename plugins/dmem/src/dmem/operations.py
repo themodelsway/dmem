@@ -2,13 +2,14 @@
 committed state, then bring the commons projection in line.
 
 Every function here answers for exactly one project and opens only that project's store, the commons and the
-registry (`stores.open_for`).
+registry (`stores.open_for`). A change names its project by a folder inside it (the CLI) or by the project's id (the
+owner's browser page); both take the same path from there.
 """
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -80,7 +81,7 @@ class Session:
 
     stores: Stores
     project: dict[str, Any]
-    identity: Identity
+    identity: Identity | None    # None when the project was named by its id rather than found from a folder
 
     @property
     def own(self) -> Store:
@@ -106,6 +107,32 @@ def writing(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[Session]:
         session = Session(opened, project, identity)
         commons.reconcile(session.own, opened.commons, project)
         yield session
+
+
+@contextmanager
+def writing_project(project_id: str) -> Iterator[Session]:
+    """A write session for a registered project named by its id (owner use): its store, the commons, the registry.
+
+    Raises:
+        ToolError: no project has that id, or it has no decisions yet.
+    """
+    require_init()
+    with stores.open_for(project_id) as opened:
+        project = registry.project(opened.registry.conn, project_id)
+        if project is None or opened.own is None:
+            raise ToolError(f"No project with id {project_id} has decisions.")
+        session = Session(opened, project, None)
+        commons.reconcile(session.own, opened.commons, project)
+        yield session
+
+
+Place = Path | str
+"""Where a change happens: a folder inside the project (Path) or the project's id (str)."""
+
+
+def _session(place: Place, git: GitRunner) -> AbstractContextManager[Session]:
+    """The write session for a place: by folder for the CLI, by project id for the owner's page."""
+    return writing(place, git) if isinstance(place, Path) else writing_project(place)
 
 
 def _project_changes(session: Session, decision_ids: list[str]) -> None:
@@ -158,13 +185,13 @@ def _problem(conn: Any, draft: model.Draft) -> dict[str, str]:
     return {"id": project_store.find_problem(conn, draft["problem"]) or ids.new_id("PB"), "statement": draft["problem"]}
 
 
-def _check_link(conn: Any, link: model.Link) -> dict[str, str]:
+def _check_link(conn: Any, wanted: model.Link) -> dict[str, str]:
     """The link with its target resolved to a live decision of this project."""
-    target = resolve_own(conn, link["to"])
+    target = resolve_own(conn, wanted["to"])
     row = project_store.decision(conn, target)
     if row and row["status"] == "retracted":
         raise ToolError(f"{target} was retracted; it cannot be linked.")
-    return {"kind": link["kind"], "to": target}
+    return {"kind": wanted["kind"], "to": target}
 
 
 def recorded_data(conn: Any, draft: model.Draft, identity: Identity) -> dict[str, Any]:
@@ -195,9 +222,11 @@ def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git) -> list[dict[
     with writing(cwd, git) as session:
         apply = stores.applier("project")
         stored: list[events.Event] = []
+        identity = session.identity
+        assert identity is not None
         with session.own.transaction(write=True) as conn:
             for draft in drafts:
-                data = recorded_data(conn, draft, session.identity)
+                data = recorded_data(conn, draft, identity)
                 stored.append(events.append(conn, "decision.recorded", data["decision"]["id"], data, apply))
         _project_changes(session, [d for e in stored for d in commons.touched(e)])
     return [{"id": e["data"]["decision"]["id"], "title": e["data"]["decision"]["title"],
@@ -206,20 +235,43 @@ def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git) -> list[dict[
 
 # ---------------------------------------------------------------- edit, deprecate, retract
 
-def _change(cwd: Path, id_text: str, kind: str, build: Any, git: GitRunner) -> dict[str, Any]:
-    """Append one change event to a decision of this project (built from the current row), then project it."""
-    with writing(cwd, git) as session:
+class Conflict(ToolError):
+    """The decision changed after the version a change was made on (design D6)."""
+
+    def __init__(self, decision_id: str) -> None:
+        super().__init__(f"{decision_id} changed since it was opened; nothing was changed. Reload it and try again.")
+        self.decision_id = decision_id
+
+
+Build = Callable[[Any, dict[str, Any]], dict[str, Any] | None]
+"""Makes a change event's data from the committed row; None means there is nothing to change."""
+
+
+def _change(place: Place, id_text: str, kind: str, build: Build, git: GitRunner,
+            version: int | None = None) -> tuple[dict[str, Any], bool]:
+    """Append one change event to a decision (built from the current row), then project it.
+
+    Returns the decision afterwards and whether an event was stored.
+
+    Raises:
+        Conflict: `version` is given and the decision has changed since that version.
+    """
+    with _session(place, git) as session:
         with session.own.transaction(write=True) as conn:
             decision_id = resolve_own(conn, id_text)
+            if version is not None and version != project_store.version(conn, decision_id):
+                raise Conflict(decision_id)
             row = project_store.decision(conn, decision_id)
             assert row is not None
             data = build(conn, row)
-            event = events.append(conn, kind, decision_id, data, stores.applier("project"))
-        _project_changes(session, commons.touched(event))
-        return project_store.decision(session.own.conn, decision_id) or {}
+            event = None if data is None else events.append(conn, kind, decision_id, data, stores.applier("project"))
+        if event is not None:
+            _project_changes(session, commons.touched(event))
+        return project_store.decision(session.own.conn, decision_id) or {}, event is not None
 
 
-def edit(cwd: Path, id_text: str, field: str, value: str, git: GitRunner = projects.run_git) -> dict[str, Any]:
+def edit(place: Place, id_text: str, field: str, value: str, git: GitRunner = projects.run_git,
+         version: int | None = None) -> dict[str, Any]:
     """Change one editable field (checked against its limits); the earlier value stays in the history.
 
     Raises:
@@ -238,11 +290,11 @@ def edit(cwd: Path, id_text: str, field: str, value: str, git: GitRunner = proje
         if field == "problem":
             data["problem"] = {"id": project_store.find_problem(conn, new) or ids.new_id("PB"), "statement": new}
         return data
-    return _change(cwd, id_text, "decision.edited", build, git)
+    return _change(place, id_text, "decision.edited", build, git, version)[0]
 
 
-def deprecate(cwd: Path, id_text: str, note: str | None, at: str | None,
-              git: GitRunner = projects.run_git) -> dict[str, Any]:
+def deprecate(place: Place, id_text: str, note: str | None, at: str | None,
+              git: GitRunner = projects.run_git, version: int | None = None) -> dict[str, Any]:
     """Mark an accepted decision as no longer applying, closing its validity at `at` (default now).
 
     Raises:
@@ -258,10 +310,11 @@ def deprecate(cwd: Path, id_text: str, note: str | None, at: str | None,
         if row["status"] != "accepted":
             raise ToolError(f"{row['id']} is {row['status']}; only an accepted decision can be deprecated.")
         return {"id": row["id"], "until": until, "note": clean_note}
-    return _change(cwd, id_text, "decision.deprecated", build, git)
+    return _change(place, id_text, "decision.deprecated", build, git, version)[0]
 
 
-def retract(cwd: Path, id_text: str, git: GitRunner = projects.run_git) -> dict[str, Any]:
+def retract(place: Place, id_text: str, git: GitRunner = projects.run_git,
+            version: int | None = None) -> dict[str, Any]:
     """Mark a decision as recorded in error (it is hidden, never deleted).
 
     Raises:
@@ -271,7 +324,31 @@ def retract(cwd: Path, id_text: str, git: GitRunner = projects.run_git) -> dict[
         if row["status"] == "retracted":
             raise ToolError(f"{row['id']} is already retracted.")
         return {"id": row["id"]}
-    return _change(cwd, id_text, "decision.retracted", build, git)
+    return _change(place, id_text, "decision.retracted", build, git, version)[0]
+
+
+def link(place: Place, id_text: str, kind: str, other_text: str, git: GitRunner = projects.run_git,
+         version: int | None = None) -> tuple[dict[str, Any], bool]:
+    """Link two recorded decisions of one project; a supersede closes the other at this decision's time.
+
+    Returns the linking decision afterwards and whether the link is new (an existing link changes nothing).
+
+    Raises:
+        ToolError: an unknown kind, a decision of another project, a retracted one, or a link to itself.
+    """
+    if kind not in model.LINK_KINDS:
+        raise ToolError(f"a link kind must be one of {', '.join(model.LINK_KINDS)}")
+
+    def build(conn: Any, row: dict[str, Any]) -> dict[str, Any] | None:
+        if row["status"] == "retracted":
+            raise ToolError(f"{row['id']} was retracted; it cannot be linked.")
+        target = _check_link(conn, {"kind": kind, "to": other_text})["to"]
+        if target == row["id"]:
+            raise ToolError("A decision cannot link to itself.")
+        if target in project_store.links_of(conn, row["id"]).get(kind, []):
+            return None
+        return {"from": row["id"], "kind": kind, "to": target, "at": row["decided_start"]}
+    return _change(place, id_text, "decision.linked", build, git, version)
 
 
 # ---------------------------------------------------------------- owner commands

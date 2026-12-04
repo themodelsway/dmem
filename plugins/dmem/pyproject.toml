@@ -5,7 +5,10 @@ description = "Local, per-project memory of the decisions made with a coding age
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "starlette>=1.10,<2",
+    "uvicorn>=0.55,<1",
+]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

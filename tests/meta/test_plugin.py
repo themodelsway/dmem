@@ -2,9 +2,12 @@
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
+import zipfile
 import unittest
 
-from tests.meta.support import MANIFESTS, MARKETPLACE_NAME, MARKETPLACES, PLUGIN_NAME, load, pyproject, rel
+from tests.meta.support import MANIFESTS, MARKETPLACE_NAME, MARKETPLACES, PLUGIN_NAME, load, pyproject, rel, unbounded
 from tests.support import PLUGIN_ROOT, REPO_ROOT
 
 
@@ -89,7 +92,53 @@ class PluginFolderTests(unittest.TestCase):
         plugin = (PLUGIN_ROOT / ".python-version").read_text(encoding="utf-8").strip()
         self.assertEqual(root, plugin)
 
+    def test_runtime_dependencies_have_both_bounds(self):
+        self.assertEqual(unbounded(pyproject()["project"]["dependencies"]), [],
+                         "give every runtime dependency a lower and an upper bound")
+
+    def test_a_missing_upper_bound_is_caught(self):
+        self.assertEqual(unbounded(["web-a>=1.2,<2", "web-b>=0.5", "web-c<3"]), ["web-b>=0.5", "web-c<3"])
+
     def test_pyright_config_points_at_the_package(self):
         config = load(REPO_ROOT / "pyrightconfig.json")
         self.assertEqual((config["venvPath"], config["venv"], config["include"]),
                          (".", ".venv", [f"plugins/{PLUGIN_NAME}/src/dmem"]))
+
+
+WEB_MODULES = "starlette", "uvicorn"
+PROBE = """
+import sys
+from dmem.cli import main
+main.main(["init"])
+for argv in (["recall", "--cwd", sys.argv[1]], ["status"]):
+    main.main(argv)
+try:
+    main.main(["--help"])
+except SystemExit:
+    pass
+print(sorted(m for m in sys.modules if m.split(".")[0] in ("starlette", "uvicorn")))
+"""
+
+
+class DependencyLoadingTests(unittest.TestCase):
+    def test_other_commands_never_import_the_web_server(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "DMEM_HOME": home}
+            result = subprocess.run([sys.executable, "-c", PROBE, home], capture_output=True, text=True, env=env,
+                                    check=True, timeout=120)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "[]", "a command other than ui imported " + str(WEB_MODULES))
+
+
+class WheelTests(unittest.TestCase):
+    def test_wheel_holds_the_page_files(self):
+        uv = shutil.which("uv")
+        if uv is None:
+            self.skipTest("uv is not installed")
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run([uv, "build", "--wheel", "--out-dir", out, str(PLUGIN_ROOT)], capture_output=True, check=True,
+                           timeout=300)
+            (wheel,) = [e for e in os.scandir(out) if e.name.endswith(".whl")]
+            names = set(zipfile.ZipFile(wheel.path).namelist())
+        for name in ("index.html", "app.js", "app.css"):
+            self.assertIn(f"dmem/ui/static/{name}", names)
+

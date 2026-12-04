@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decision memory</title>
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.js"></script>
+</head><body>
+<header><div class="wrap bar">
+  <div class="brand">Decision memory<span id="tagline"></span></div>
+  <div class="search"><input type="search" id="q" aria-label="Search decisions"
+     placeholder="Search decisions, context and reasons"><kbd>/</kbd></div>
+  <div class="switches">
+    <div class="seg" role="group" aria-label="Scope" id="scope"></div>
+    <div class="seg" role="group" aria-label="Decided by" id="by"></div>
+  </div>
+</div></header>
+
+<div class="wrap">
+  <details class="ov" id="ov" open>
+  <summary><h2>Concerns by project</h2><em id="ovbtn">Hide</em></summary>
+  <section class="overview">
+    <div>
+      <p class="pick">Pick a cell, a row or a column to filter</p>
+      <div class="matrix-scroll"><table class="matrix" id="matrix"></table></div>
+      <p class="ov-empty" id="ovempty" hidden></p>
+    </div>
+    <aside class="index" aria-label="Topic index">
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <input type="search" id="tq" aria-label="Find a technology or topic" placeholder="Find a technology or topic">
+      <div class="terms" id="terms"></div>
+    </aside>
+  </section>
+  </details>
+  <p class="ensure" id="ensure" hidden></p>
+
+  <div class="work">
+    <section>
+      <div class="toolbar">
+        <div class="summary" id="summary"></div>
+        <div class="views">
+          <label>Status <select id="status"></select></label>
+          <label>Group by <select id="group"><option value="none">Nothing</option><option value="project">Project</option>
+            <option value="concern">Concern</option><option value="tech">Technology</option></select></label>
+          <label>Sort <select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option>
+            <option value="title">Title</option></select></label>
+        </div>
+      </div>
+      <div id="results"></div>
+    </section>
+    <article class="record" id="record" aria-live="polite"></article>
+  </div>
+  <footer>Served from this machine only. Nothing on this page is sent anywhere else.</footer>
+</div>
+</body></html>

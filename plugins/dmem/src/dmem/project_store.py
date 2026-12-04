@@ -166,6 +166,12 @@ def decision_ids(conn: sqlite3.Connection) -> list[str]:
     return [r[0] for r in conn.execute("SELECT id FROM decisions ORDER BY id")]
 
 
+def version(conn: sqlite3.Connection, decision_id: str) -> int:
+    """The decision's version: the sequence number of the last event that touched it (0 when none did)."""
+    row = conn.execute("SELECT max(seq) FROM decision_history WHERE decision_id = ?", (decision_id,)).fetchone()
+    return int(row[0] or 0)
+
+
 def links_of(conn: sqlite3.Connection, decision_id: str) -> dict[str, list[str]]:
     """{kind: [ids]} for links out of a decision and back-links into it (superseded_by, ...)."""
     out: dict[str, list[str]] = {}

@@ -9,6 +9,7 @@ dependencies = ["dmem"]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.17.1",
     "pylint>=3.2",
     "pyright>=1.1.414",
     "ruff>=0.6",

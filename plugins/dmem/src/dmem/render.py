@@ -157,6 +157,8 @@ def text(response: dict[str, Any]) -> str:
             out += ["  " + line(i) for i in section]
     if response.get("more"):
         out.append(f"(+{response.get('remaining', 0)} more: {response['more']})")
+    if response.get("note"):
+        out.append(response["note"])
     if not out:
         out.append("No decisions found.")
     return "\n".join(out) + "\n"

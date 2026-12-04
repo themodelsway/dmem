@@ -24,6 +24,9 @@ arguments give status 2.
 - `dmem edit 7F3K why "A clearer reason."` changes one field; the earlier value stays in the history.
 - `dmem deprecate 7F3K --note "service retired"` marks a decision as no longer applying (`--at DATE` to backdate).
 - `dmem retract 7F3K` marks a decision as recorded in error; it is hidden, never deleted.
+- `dmem link 9Q2M --supersedes 7F3K` links two decisions of this project recorded apart: 9Q2M replaces 7F3K,
+  which becomes superseded. `--depends-on OTHER` and `--reaffirms OTHER` add the other kinds. Linking again changes
+  nothing. Links are better given in `links` when recording; this is for connections noticed later.
 
 Ids can be shortened to any unique ending of four or more characters (`7F3K` for `D-01JF…7F3K`).
 
@@ -37,6 +40,18 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem show 7F3K --history` shows one decision with every field and every change to it.
 - `dmem trace 7F3K` shows a decision's supersedes chain, dependencies, and the same problem answered in other projects.
 - `dmem trace --topic area-a/item-b` shows where a topic first came up and what followed.
+
+## Browsing
+
+- `dmem ui` opens every project's decisions in your web browser: filters, the concerns of each project, related
+  decisions, and each decision in full. You can correct a decision there: edit a field, deprecate, retract, or link it
+  to another decision of the same project. Each change is stored exactly as the matching command would store it.
+- `dmem ui --as-agent` shows, read-only, exactly what the agent of the current project sees through `dmem recall`
+  (`--as-agent DIR` for another project folder). Use it to check what crosses projects.
+- The server listens on this machine only (127.0.0.1), on a free port (`--port N` to choose one). It prints one JSON
+  line with the page address (`--format text` prints the bare address) and opens it unless `--no-open` is given.
+  The address carries a one-time token that the page swaps for a session cookie; other web pages cannot reach it.
+- It stops on Ctrl+C, or by itself after 30 minutes without requests (`--idle 10` for 10 minutes).
 
 ## Exporting, backing up, rebuilding
 
