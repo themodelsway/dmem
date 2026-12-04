@@ -85,15 +85,17 @@ class ConfigTests(HomeCase):
         self.assertEqual(config.load(), config.DEFAULTS)
 
     def test_file_values_override_known_keys_only(self):
-        base.config_path().write_text('{"ranking": {"text": 2, "bogus": 9}, "embedder": "model2vec", "x": 1}',
+        base.config_path().write_text('{"ranking": {"text": 2, "bogus": 9}, "embedder": "fastembed", "x": 1}',
                                       encoding="utf-8")
         loaded = config.load()
-        self.assertEqual((loaded["ranking"]["text"], loaded["embedder"]), (2.0, "model2vec"))
+        self.assertEqual(loaded["ranking"]["text"], 2.0)
         self.assertNotIn("bogus", loaded["ranking"])
+        self.assertEqual(set(loaded), set(config.DEFAULTS))
 
     def test_bad_values_fall_back_to_defaults(self):
-        base.config_path().write_text('{"embedder": "gpt", "backups_keep": 0}', encoding="utf-8")
-        self.assertEqual((config.load()["embedder"], config.load()["backups_keep"]), ("fastembed", 10))
+        base.config_path().write_text('{"ranking": {"text": "high"}, "backups_keep": 0}', encoding="utf-8")
+        loaded = config.load()
+        self.assertEqual((loaded["ranking"]["text"], loaded["backups_keep"]), (1.0, 10))
 
     def test_unreadable_file_means_defaults(self):
         base.config_path().write_text("{not json", encoding="utf-8")

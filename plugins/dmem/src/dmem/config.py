@@ -25,16 +25,13 @@ class Config(TypedDict):
     """Every setting `dmem` reads."""
 
     ranking: Ranking
-    embedder: str
     backups_keep: int
 
 
 DEFAULTS: Final[Config] = {
     "ranking": {"text": 1.0, "topic": 0.6, "recency": 0.3, "half_life_days": 180.0, "project": 0.4, "review": 0.2},
-    "embedder": "fastembed",
     "backups_keep": 10,
 }
-EMBEDDERS: Final[tuple[str, ...]] = ("fastembed", "model2vec", "none")
 
 
 def _merged(stored: dict[str, Any]) -> Config:
@@ -43,11 +40,9 @@ def _merged(stored: dict[str, Any]) -> Config:
     for key, value in (stored.get("ranking") or {}).items():
         if key in ranking and isinstance(value, (int, float)) and not isinstance(value, bool):
             ranking[key] = float(value)
-    embedder = stored.get("embedder")
     keep = stored.get("backups_keep")
     return {
         "ranking": Ranking(**ranking),  # type: ignore[typeddict-item]
-        "embedder": embedder if embedder in EMBEDDERS else DEFAULTS["embedder"],
         "backups_keep": keep if isinstance(keep, int) and not isinstance(keep, bool) and keep >= 1
         else DEFAULTS["backups_keep"],
     }
