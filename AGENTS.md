@@ -4,7 +4,7 @@ A local, per-project memory of the decisions made with a coding agent (command `
 
 ## Hard rules
 - **Project isolation is a must.** Each project's decisions live only in that project's store (`projects/<id>/store.sqlite`). A command answering for one project opens only that project's store, the commons and the registry (`stores.open_for`). Never write another project's content into a project store, and never copy `project`-scope data, thread names, sources or actors into the commons.
-- **Private data never leaves the machine.** User data lives only under the home folder (`~/.decision-memory`, or `DMEM_HOME`), never in the repository; nothing syncs it anywhere. Committed files hold nothing personal; `tests/meta/test_no_personal.py` enforces it.
+- **Private data never leaves the machine.** User data lives only under the home folder (`~/.dmem`, or `DMEM_HOME`), never in the repository; nothing syncs it anywhere. Committed files hold nothing personal; `tests/meta/test_no_personal.py` enforces it.
 - **The `events` table is the source of truth and is append-only.** Change data only by appending events; derived tables are rebuilt from them. Never UPDATE or DELETE events (triggers refuse it); only prune (later phase) may remove events, explicitly.
 - Read and write user data only through `dmem` commands, never by opening a store directly; to look at data use `dmem export`.
 

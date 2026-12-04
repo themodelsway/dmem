@@ -61,11 +61,11 @@ Importing any `dmem` module SHALL NOT read or write files, open databases or sta
 - **THEN** the folder is still empty afterwards
 
 ### Requirement: Data home
-User data SHALL live under `~/.decision-memory`, or under `$DMEM_HOME` when that is set, laid out as `registry.sqlite`, `projects/<project-id>/store.sqlite`, `commons/store.sqlite`, `backups/` and `config.json`. Nothing SHALL be written inside the repository or the plugin folder.
+User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as `registry.sqlite`, `projects/<project-id>/store.sqlite`, `commons/store.sqlite`, `backups/` and `config.json`. Nothing SHALL be written inside the repository or the plugin folder.
 
 #### Scenario: Overridden home
 - **WHEN** `DMEM_HOME=/tmp/x dmem init` is run
-- **THEN** the registry, commons and config are created under `/tmp/x`, and nothing is created under `~/.decision-memory`
+- **THEN** the registry, commons and config are created under `/tmp/x`, and nothing is created under `~/.dmem`
 
 ### Requirement: Idempotent init
 `dmem init` SHALL create the data home, the registry, the commons store and a default `config.json`. Project stores SHALL be created when a project is first used. Running `init` again SHALL change nothing and keep all data.

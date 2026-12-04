@@ -79,8 +79,8 @@ def user_path(text: str, user_home: Path | None = None, windows: bool | None = N
 # ---------------------------------------------------------------- data home layout
 
 def home() -> Path:
-    """The folder that holds all user data: `DMEM_HOME`, else `~/.decision-memory` (read at call time)."""
-    return Path(os.environ.get(HOME_ENV) or Path.home() / ".decision-memory")
+    """The folder that holds all user data: `DMEM_HOME`, else `~/.dmem` (read at call time)."""
+    return Path(os.environ.get(HOME_ENV) or Path.home() / ".dmem")
 
 
 def registry_path() -> Path:

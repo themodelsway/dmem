@@ -1,9 +1,7 @@
 import unittest
 
-from dmem import base, render
 from tests.cli.support import CliCase
-from tests.support import opened_files
-from tests.ui.support import client, post, settings
+from tests.ui.support import client, post
 
 
 class ApiCase(CliCase):
@@ -37,33 +35,6 @@ class OwnerViewTests(ApiCase):
         self.json_of("retract", gone["id"], "--cwd", self.a)
         self.assertEqual([i["id"] for i in self.owner_items()], [kept["id"]])
         self.assertEqual(len(self.owner_items("any")), 2)
-
-
-class AgentViewTests(ApiCase):
-    def test_matches_recall_and_hides_other_projects_own_decisions(self):
-        self.record(self.a, title="Alpha private rule", scope="project")
-        shared = self.record(self.a, title="Alpha shared tech", scope="tech")
-        own = self.record(self.b, title="Beta own choice", scope="project")
-        view = client(settings(agent_folder=self.b)).get("/api/view").json()
-        recall = self.json_of("recall", "--status", "any", "--cwd", self.b)
-        self.assertEqual(sorted(i["id"] for i in view["items"]), sorted(i["id"] for i in recall["items"]))
-        by_id = {i["id"]: i for i in view["items"]}
-        self.assertEqual(set(by_id), {shared["id"], own["id"]})
-        self.assertEqual((by_id[shared["id"]]["origin"], by_id[shared["id"]]["direction_of_use"]),
-                         (render.OTHER, render.DIRECTION_OF_USE))
-        self.assertEqual(view["ensure"], render.ENSURE)
-        self.assertEqual(view["view"], "agent")
-
-    def test_opens_only_its_own_store_the_commons_and_the_registry(self):
-        self.record(self.a, scope="project")
-        self.record(self.b, scope="project")
-        beta_id = next(i["project_id"] for i in self.owner_items() if i["project"] == "beta")
-        agent_client = client(settings(agent_folder=self.b))
-        with opened_files() as seen:
-            agent_client.get("/api/view")
-        touched = {s for s in seen if s.endswith(".sqlite")}
-        self.assertEqual(touched, {str(base.registry_path()), str(base.commons_path()),
-                                   str(base.project_store_path(beta_id))})
 
 
 class EditTests(ApiCase):

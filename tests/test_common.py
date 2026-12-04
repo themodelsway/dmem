@@ -72,7 +72,7 @@ class HomeFolderTests(HomeCase):
 
     def test_default_home_without_the_variable(self):
         os.environ.pop("DMEM_HOME")
-        self.assertEqual(base.home(), Path.home() / ".decision-memory")
+        self.assertEqual(base.home(), Path.home() / ".dmem")
 
 
 class ConfigTests(HomeCase):

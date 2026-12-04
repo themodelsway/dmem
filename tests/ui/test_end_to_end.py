@@ -1,4 +1,4 @@
-"""`dmem ui` as a real process: address on stdout, token handshake, owner changes, a read-only agent view, Ctrl+C."""
+"""`dmem ui` as a real process: address on stdout, token handshake, owner changes, Ctrl+C."""
 import http.cookiejar
 import json
 import os
@@ -49,7 +49,7 @@ class EndToEndTests(CliCase):
         proc.communicate(timeout=30)
         return proc.returncode
 
-    def test_owner_changes_then_agent_view_refuses_them(self):
+    def test_changes_from_the_page_reach_the_history(self):
         gamma = self.home / "work" / "gamma"
         gamma.mkdir(parents=True)
         first = self.record(self.a, title="Queue in the database", decided_at="2026-03-02")
@@ -72,13 +72,6 @@ class EndToEndTests(CliCase):
 
         card = self.json_of("show", later["id"], "--history", "--cwd", self.a)["items"][0]
         self.assertEqual([h["kind"] for h in card["history"]], ["recorded", "edited", "linked"])
-
-        proc, url = self.start("--as-agent", str(self.b))
-        agent = Browser(url)
-        self.assertEqual(agent.get("/api/view")["view"], "agent")
-        self.assertEqual(agent.post(f"{base}/retract", {"version": 99}), 403)
-        self.assertEqual(self.stop(proc), 0)
-        self.assertEqual(self.json_of("show", later["id"], "--cwd", self.a)["items"][0]["status"], "accepted")
 
 
 if __name__ == "__main__":

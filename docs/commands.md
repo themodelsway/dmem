@@ -7,7 +7,7 @@ arguments give status 2.
 
 ## Setting up
 
-- `dmem init` creates the data home (`~/.decision-memory`, or `DMEM_HOME`). Running it again changes nothing.
+- `dmem init` creates the data home (`~/.dmem`, or `DMEM_HOME`). Running it again changes nothing.
 - `dmem status` shows the data folder, this project's decision count and the number of shared tech decisions.
 - `dmem status --setup` prints one word: `ok`, `not-initialized` or `store-error`.
 
@@ -46,8 +46,7 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem ui` opens every project's decisions in your web browser: filters, the concerns of each project, related
   decisions, and each decision in full. You can correct a decision there: edit a field, deprecate, retract, or link it
   to another decision of the same project. Each change is stored exactly as the matching command would store it.
-- `dmem ui --as-agent` shows, read-only, exactly what the agent of the current project sees through `dmem recall`
-  (`--as-agent DIR` for another project folder). Use it to check what crosses projects.
+- To see what an agent in a project gets, run `dmem recall --status any` there.
 - The server listens on this machine only (127.0.0.1), on a free port (`--port N` to choose one). It prints one JSON
   line with the page address (`--format text` prints the bare address) and opens it unless `--no-open` is given.
   The address carries a one-time token that the page swaps for a session cookie; other web pages cannot reach it.

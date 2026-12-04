@@ -11,7 +11,7 @@ Let a person browse, review and correct their decision memory in a web browser o
 
 #### Scenario: Start and open
 - **WHEN** `dmem ui` is run after `dmem init`
-- **THEN** stdout has one JSON line with `url` and `view: owner`, the browser opens that address, and the page lists the decisions
+- **THEN** stdout has one JSON line with `url`, the browser opens that address, and the page lists the decisions
 
 #### Scenario: No data home
 - **WHEN** `dmem ui` is run before `dmem init`
@@ -68,8 +68,8 @@ The server SHALL stop by itself after a period without requests: 30 minutes by d
 - **WHEN** `dmem ui --idle 1` receives no request for one minute
 - **THEN** it stops, says it stopped after one idle minute, and exits 0
 
-### Requirement: Owner view
-By default the page SHALL show every decision of every known project, with its project name, for the owner of the data home. Retracted decisions SHALL be hidden unless the status filter asks for them.
+### Requirement: Every project
+The page SHALL show every decision of every known project, with its project name, for the owner of the data home. Retracted decisions SHALL be hidden unless the status filter asks for them.
 
 #### Scenario: Two projects
 - **WHEN** projects alpha and beta each have decisions and `dmem ui` is run
@@ -78,17 +78,6 @@ By default the page SHALL show every decision of every known project, with its p
 #### Scenario: Retracted hidden
 - **WHEN** a decision is retracted
 - **THEN** the list no longer shows it, and the status filter `any` shows it again
-
-### Requirement: Agent view
-`dmem ui --as-agent [PATH]` SHALL show exactly the decisions that `dmem recall --status any`, run in the project of PATH (default the current folder), would return. Items from other projects SHALL carry the same origin labels and notes as in recall. The agent view SHALL be read-only.
-
-#### Scenario: Another project's own decisions stay hidden
-- **WHEN** project alpha has a `project`-scope decision and `dmem ui --as-agent` is run in project beta
-- **THEN** that decision does not appear, and alpha's shared `tech`-scope decisions appear marked as reference only
-
-#### Scenario: Edit refused in the agent view
-- **WHEN** a request to edit a decision reaches a server started with `--as-agent`
-- **THEN** the response is 403 and the decision is unchanged
 
 ### Requirement: Filters
 The page SHALL filter the list by search text, scope, who decided, concern, project, topic and status, combined so that a decision must pass all of them. Every tag shown on a decision SHALL apply its own filter when picked, and remove it when picked again. The page SHALL show how many decisions pass.
@@ -134,18 +123,14 @@ Opening a decision SHALL show its title, status, date, who decided and who appro
 - **THEN** its status reads superseded, the record names the decision that replaced it, and that name opens it
 
 ### Requirement: Related decisions
-The record SHALL show up to nine related decisions from the same view, linked through the topics they share with the open decision or through similar wording, with the shared topics in between. Picking a shared topic SHALL filter the list. Picking a related decision SHALL open it. Relatedness SHALL never reveal a decision the view cannot show.
+The record SHALL show up to nine related decisions linked through the topics they share with the open decision or through similar wording, with the shared topics in between. Picking a shared topic SHALL filter the list. Picking a related decision SHALL open it.
 
 #### Scenario: Shared topic
 - **WHEN** two decisions of one project share the topic `area-a/item-a` and one is opened
 - **THEN** the other appears among its related decisions, linked through that topic
 
-#### Scenario: Isolation in the agent view
-- **WHEN** the agent view for project beta opens a decision
-- **THEN** no related decision is a `project`-scope decision of another project
-
 ### Requirement: Edit from the page
-In the owner view, any editable field of a decision SHALL be changeable from its record. The change SHALL be checked and stored exactly as `dmem edit` would, and kept in the history. A refused change SHALL leave the decision unchanged and show the same message the command prints.
+Any editable field of a decision SHALL be changeable from its record. The change SHALL be checked and stored exactly as `dmem edit` would, and kept in the history. A refused change SHALL leave the decision unchanged and show the same message the command prints.
 
 #### Scenario: Edit a field
 - **WHEN** the context of a decision is changed on the page and saved
@@ -156,7 +141,7 @@ In the owner view, any editable field of a decision SHALL be changeable from its
 - **THEN** the title is unchanged and the page shows the length limit message
 
 ### Requirement: Lifecycle actions from the page
-In the owner view, a decision SHALL be deprecable with an optional note, retractable after a confirmation, and linkable as superseding, depending on or reaffirming another decision of the same project. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
+A decision SHALL be deprecable with an optional note, retractable after a confirmation, and linkable as superseding, depending on or reaffirming another decision of the same project. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
 
 #### Scenario: Supersede from the page
 - **WHEN** decision 9Q2M is marked on the page as superseding 7F3K of the same project

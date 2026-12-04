@@ -6,7 +6,7 @@ __pycache__/
 # macOS
 .DS_Store
 
-# Decision data never lives in the repository (it is under ~/.decision-memory or $DMEM_HOME); refuse stray stores.
+# Decision data never lives in the repository (it is under ~/.dmem or $DMEM_HOME); refuse stray stores.
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

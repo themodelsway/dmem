@@ -1,6 +1,4 @@
 """Helpers for the browser tests: a test client for one run of the server, already past the token handshake."""
-from pathlib import Path
-
 from starlette.testclient import TestClient
 
 from dmem.ui import server
@@ -10,9 +8,9 @@ PORT = 8765
 ORIGIN = f"http://127.0.0.1:{PORT}"
 
 
-def settings(agent_folder: Path | None = None, **changes: object) -> server.Settings:
-    """Settings for a test run (owner view unless `agent_folder` is given)."""
-    values: dict = {"token": TOKEN, "port": PORT, "agent_folder": agent_folder, **changes}
+def settings(**changes: object) -> server.Settings:
+    """Settings for a test run."""
+    values: dict = {"token": TOKEN, "port": PORT, **changes}
     return server.Settings(**values)
 
 

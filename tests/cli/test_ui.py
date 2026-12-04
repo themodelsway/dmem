@@ -9,8 +9,9 @@ class UiCommandTests(CliCase):
     def test_help(self):
         code, out, _ = self.dmem("ui", "--help")
         self.assertEqual(code, 0)
-        for flag in ("--as-agent", "--port", "--idle", "--no-open", "--format"):
+        for flag in ("--port", "--idle", "--no-open", "--format"):
             self.assertIn(flag, out)
+        self.assertNotIn("--as-agent", out)
 
     def test_port_in_use(self):
         taken = socket.socket()

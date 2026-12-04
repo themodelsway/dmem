@@ -10,7 +10,7 @@ and brings the relevant ones back when similar work comes up. This folder is the
 
 ## Privacy
 
-Decisions are stored on the user's own computer, in `~/.decision-memory` (or the folder named by `DMEM_HOME`), with one
+Decisions are stored on the user's own computer, in `~/.dmem` (or the folder named by `DMEM_HOME`), with one
 file per project. Business and project-specific decisions never leave their project's file. Only technology decisions
 from projects that share them are copied into a separate shared store, without branch names, sources or people. Nothing
 is sent anywhere by the plugin.

@@ -1,20 +1,19 @@
 """The page's JSON API: one snapshot of what the view may show, and changes made through the CLI's write path.
 
 The page filters and relates decisions itself, over the snapshot only, so it can never reveal more than the view
-holds. The owner view holds every project; the agent view holds exactly what one project's `dmem recall` returns.
+holds: every decision of every project.
 """
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from dmem import base, ids, operations, project_store, queries, registry, render, search, stores
+from dmem import base, ids, operations, project_store, registry, render, search, stores
 from dmem.base import ToolError
 
 
@@ -49,7 +48,7 @@ def owner_view(include_retracted: bool) -> dict[str, Any]:
                      if include_retracted or r["status"] != "retracted")
 
     stores.open_all_projects(each)
-    return {"dmem": render.FORMAT_VERSION, "kind": "ui", "view": "owner", "project": None, "items": items}
+    return {"dmem": render.FORMAT_VERSION, "kind": "ui", "items": items}
 
 
 def owner_item(project_id: str, decision_id: str) -> dict[str, Any]:
@@ -65,32 +64,14 @@ def owner_item(project_id: str, decision_id: str) -> dict[str, Any]:
         return _owner_item(opened.own.conn, project, row, short)
 
 
-def agent_view(folder: Path) -> dict[str, Any]:
-    """Exactly what `dmem recall --status any` returns in the project of `folder`, with links and own history."""
-    with queries.reading(folder) as view:
-        rows = queries.recall_rows(view, search.Filters(status="any"), None)
-        items = queries.to_items(view, rows, full=True)
-        for item, row in zip(items, rows, strict=True):
-            item["links"] = queries.links_of(view, row)
-            if row["origin"] == render.THIS and view.stores.own is not None and view.project is not None:
-                item.update(project=view.project["name"], history=project_store.history(view.stores.own.conn, row["id"]))
-        out = render.envelope("ui", view.project, items)
-    out["view"] = "agent"
-    return out
-
-
 # ---------------------------------------------------------------- endpoints
 
-def snapshot(agent_folder: Path | None) -> Callable[[Request], Any]:
-    """`GET /api/view`: the whole view (`?status=any` also shows retracted decisions in the owner view)."""
-    def endpoint(request: Request) -> JSONResponse:
-        try:
-            if agent_folder is not None:
-                return JSONResponse(agent_view(agent_folder))
-            return JSONResponse(owner_view(request.query_params.get("status") == "any"))
-        except ToolError as exc:
-            return JSONResponse({"error": base.hide_home(str(exc))}, status_code=400)
-    return endpoint
+def snapshot(request: Request) -> JSONResponse:
+    """`GET /api/view`: the whole view (`?status=any` also shows retracted decisions)."""
+    try:
+        return JSONResponse(owner_view(request.query_params.get("status") == "any"))
+    except ToolError as exc:
+        return JSONResponse({"error": base.hide_home(str(exc))}, status_code=400)
 
 
 ACTIONS: dict[str, Callable[[str, str, dict[str, Any], int], Any]] = {

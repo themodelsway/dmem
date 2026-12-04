@@ -53,7 +53,7 @@ class OutputContractTests(unittest.TestCase):
 
     def setUp(self):
         self.fake_home = Path(tempfile.mkdtemp(prefix="dmem-fakehome-")).resolve()
-        self.env = {**os.environ, "HOME": str(self.fake_home), "DMEM_HOME": str(self.fake_home / ".decision-memory")}
+        self.env = {**os.environ, "HOME": str(self.fake_home), "DMEM_HOME": str(self.fake_home / ".dmem")}
         self.project = self.fake_home / "work" / "alpha"
         self.project.mkdir(parents=True)
         self.assertEqual(run(["init"], self.env).returncode, 0)
@@ -76,7 +76,7 @@ class OutputContractTests(unittest.TestCase):
         for done in outputs:
             with self.subTest(out=done.stdout[:60]):
                 self.assertNotIn(str(self.fake_home), done.stdout + done.stderr)
-        self.assertIn("~/.decision-memory", outputs[1].stdout)
+        self.assertIn("~/.dmem", outputs[1].stdout)
 
     def test_stdin_dash_and_exit_codes(self):
         self.assertEqual(run(["record", "-", "--cwd", str(self.project)], self.env, "not json").returncode, 1)

@@ -8,7 +8,7 @@ Status: in development (Phase 1, the `dmem` command). Skills, hooks and installe
 
 ## How data is kept
 
-- Everything stays on your computer, under `~/.decision-memory` (or the folder named by `DMEM_HOME`).
+- Everything stays on your computer, under `~/.dmem` (or the folder named by `DMEM_HOME`).
 - Each project has its own store file. Business and project-specific decisions never leave it.
 - Technology decisions from projects that share them are copied into a separate shared store, without branch names,
   sources or people, so other projects can learn from them. A project can turn sharing off.

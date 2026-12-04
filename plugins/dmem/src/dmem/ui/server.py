@@ -39,11 +39,10 @@ READS = ("GET", "HEAD")
 
 @dataclass(frozen=True)
 class Settings:
-    """One run's settings: its token and port, the agent view's folder (None for the owner view), the idle limit."""
+    """One run's settings: its token and port, and the idle limit."""
 
     token: str
     port: int
-    agent_folder: Path | None = None
     idle_seconds: float = 1800.0
 
     @property
@@ -86,7 +85,7 @@ def refusal(request: Request, settings: Settings) -> Response | None:
     if not secrets.compare_digest(request.cookies.get(settings.cookie, ""), settings.token):
         return _deny()
     if request.method not in READS:
-        if settings.agent_folder is not None or request.headers.get("origin") != f"http://{host}":
+        if request.headers.get("origin") != f"http://{host}":
             return _deny()
     return None
 
@@ -109,10 +108,9 @@ def create_app(settings: Settings, activity: Activity | None = None,
                lifespan: Callable[[Starlette], contextlib.AbstractAsyncContextManager[None]] | None = None) -> Starlette:
     """The web application for one run."""
     routes = [Route("/", lambda _request: FileResponse(STATIC / "index.html")),
-              Route("/api/view", api.snapshot(settings.agent_folder)),
+              Route("/api/view", api.snapshot),
+              Route("/api/decisions/{project}/{decision}/{action}", api.change, methods=["POST"]),
               Mount("/static", StaticFiles(directory=STATIC))]
-    if settings.agent_folder is None:
-        routes.append(Route("/api/decisions/{project}/{decision}/{action}", api.change, methods=["POST"]))
     checks = Middleware(BaseHTTPMiddleware, dispatch=guard(settings, activity or Activity()))
     return Starlette(routes=routes, middleware=[checks], lifespan=lifespan)
 

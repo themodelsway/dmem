@@ -49,20 +49,19 @@ const decider = d => d.decided_by === "user" ? "User"
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-let VIEW = { view: "owner", project: null, ensure: null }, ROWS = [], BYKEY = new Map(), PROJECTS = [], CONCERN_ROWS = CONCERNS;
+let ROWS = [], BYKEY = new Map(), PROJECTS = [], CONCERN_ROWS = CONCERNS;
 let loadedAny = false;
 const state = { q: "", scope: "", by: "", concern: "", project: "", term: "", status: "", tab: "tech", tq: "", group: "none",
   sort: "new", sel: null, editing: null, action: null, msg: null };
-const agent = () => VIEW.view === "agent";
 
 // ---------------------------------------------------------------- loading
 async function load(keepKey) {
   const any = state.status === "retracted" || state.status === "any";
-  const response = await fetch("/api/view" + (any && !agent() ? "?status=any" : ""));
+  const response = await fetch("/api/view" + (any ? "?status=any" : ""));
   const data = await response.json();
   if (!response.ok) { $("results").innerHTML = `<p class="empty">${esc(data.error || "The decisions could not be loaded.")}</p>`; return; }
-  VIEW = data; loadedAny = any;
-  ROWS = data.items.map((item, i) => ({ id: i, key: item.id, project: item.project || (VIEW.project || {}).name || "", draft: item }));
+  loadedAny = any;
+  ROWS = data.items.map((item, i) => ({ id: i, key: item.id, project: item.project || "", draft: item }));
   BYKEY = new Map(ROWS.map(r => [r.key, r]));
   PROJECTS = [...new Set(ROWS.map(r => r.project))].sort((a, b) =>
     ROWS.filter(r => r.project === b).length - ROWS.filter(r => r.project === a).length || a.localeCompare(b));
@@ -77,11 +76,7 @@ function header() {
   const dates = ROWS.map(r => r.draft.decided_at).sort();
   const month = d => new Date(d.slice(0, 7) + "-01T00:00:00").toLocaleString("en", { month: "long", year: "numeric" });
   const span = dates.length ? `, ${month(dates[0])} to ${month(dates[dates.length - 1])}` : "";
-  $("tagline").textContent = agent()
-    ? `Agent view${VIEW.project ? " of " + VIEW.project.name : ""}: what its agent can recall (read-only)`
-    : `${ROWS.length} decisions from ${PROJECTS.length} project${PROJECTS.length === 1 ? "" : "s"}${span}`;
-  $("ensure").hidden = !VIEW.ensure;
-  $("ensure").textContent = VIEW.ensure || "";
+  $("tagline").textContent = `${ROWS.length} decisions from ${PROJECTS.length} project${PROJECTS.length === 1 ? "" : "s"}${span}`;
   $("status").innerHTML = STATUSES.map(([v, l]) => `<option value="${v}"${state.status === v ? " selected" : ""}>${l}</option>`).join(""); }
 
 // ---------------------------------------------------------------- filtering
@@ -174,9 +169,8 @@ function tags(r) { const d = r.draft;
   const [label, cls, tip] = SCOPE[d.scope] || SCOPE.project;
   const s = `<button class="tag ${cls}" data-f="scope" data-v="${esc(d.scope)}" title="${tip}" aria-pressed="${state.scope === d.scope}">${label}</button>`;
   const p = r.project ? `<button class="tag proj" data-f="project" data-v="${esc(r.project)}" aria-pressed="${state.project === r.project}">${esc(r.project)}</button>` : "";
-  const ref = d.origin === "other-project" ? `<span class="tag ref" title="${esc(d.direction_of_use)}">Reference only</span>` : "";
   const st = d.status !== "accepted" ? `<span class="tag state">${esc(d.status)}</span>` : "";
-  return p + ref + st + c.join("") + t.join("") + s; }
+  return p + st + c.join("") + t.join("") + s; }
 
 function row(r) { const d = r.draft;
   const rail = concernsOf(r).map(c => `<i class="${ck(c)}" title="${esc(cname(c))}"></i>`).join("");
@@ -281,7 +275,7 @@ function graph(r) {
       <span>${esc(x.o.project)}, shares ${x.via.map(label).map(esc).join(" and ")}</span></li>`).join("")}</ul>`; }
 
 // ---------------------------------------------------------------- the open record
-const editBtn = field => agent() || state.editing ? ""
+const editBtn = field => state.editing ? ""
   : `<button class="edit" data-edit="${field}">Edit ${EDITABLE[field].toLowerCase()}</button>`;
 
 function editValue(d, field) {
@@ -320,7 +314,7 @@ function historySection(d) {
 
 function actions(r) {
   const d = r.draft;
-  if (agent() || d.status === "retracted") return "";
+  if (d.status === "retracted") return "";
   if (state.action === "deprecate") return `<form class="editor" data-action="deprecate"><label>Why it no longer applies (optional)
       <input name="note" maxlength="120"></label><div class="buttons"><button type="submit" class="primary">Deprecate</button><button type="button" data-cancel>Cancel</button></div></form>`;
   if (state.action === "link") {
@@ -431,7 +425,7 @@ $("group").addEventListener("change", e => { state.group = e.target.value; resul
 $("sort").addEventListener("change", e => { state.sort = e.target.value; results(); });
 $("status").addEventListener("change", e => { state.status = e.target.value;
   const needAny = state.status === "retracted" || state.status === "any";
-  if (needAny && !loadedAny && !agent()) load(ROWS[state.sel] && ROWS[state.sel].key); else render(); });
+  if (needAny && !loadedAny) load(ROWS[state.sel] && ROWS[state.sel].key); else render(); });
 document.addEventListener("keydown", e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   if (e.key === "/" && !typing) { e.preventDefault(); $("q").focus(); }

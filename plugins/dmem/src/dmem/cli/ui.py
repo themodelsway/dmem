@@ -38,25 +38,23 @@ def bind(port: int) -> socket.socket:
     return sock
 
 
-def announce(url: str, view: str, fmt: str) -> None:
+def announce(url: str, fmt: str) -> None:
     """Print the page address: one JSON line by default, the bare address with `--format text`."""
-    print(json.dumps({"url": url, "view": view}) if fmt == "json" else url, flush=True)
+    print(json.dumps({"url": url}) if fmt == "json" else url, flush=True)
 
 
 def cmd_ui(args: argparse.Namespace) -> None:
     """Serve the decision browser until interrupted or idle."""
     operations.require_init()
-    agent_folder = common.user_path(args.as_agent) if args.as_agent is not None else None
     sock = bind(args.port)
     port = sock.getsockname()[1]
     token = secrets.token_urlsafe(32)
     url = f"http://{LOOPBACK}:{port}/?t={token}"
-    announce(url, "agent" if agent_folder else "owner", args.format)
+    announce(url, args.format)
     from dmem.ui import server  # pylint: disable=import-outside-toplevel  # only this command needs the web stack
     if not args.no_open:
         webbrowser.open(url)
-    reason = server.run(sock, server.Settings(token=token, port=port, agent_folder=agent_folder,
-                                              idle_seconds=args.idle * 60.0))
+    reason = server.run(sock, server.Settings(token=token, port=port, idle_seconds=args.idle * 60.0))
     if reason:
         print(reason, file=sys.stderr)
 
@@ -64,8 +62,6 @@ def cmd_ui(args: argparse.Namespace) -> None:
 def register(sub: Any) -> None:
     """Add the `ui` subcommand."""
     p = sub.add_parser("ui", help="browse and correct decisions in your web browser (this machine only)")
-    p.add_argument("--as-agent", nargs="?", const=".", default=None, metavar="PATH",
-                   help="read-only: show what the agent of the project at PATH sees (default: the current folder)")
     p.add_argument("--port", type=int, default=0, help="the port to listen on (default: a free one)")
     p.add_argument("--idle", type=common.positive_int, default=30, metavar="MINUTES",
                    help="stop after this many minutes without requests (default 30)")

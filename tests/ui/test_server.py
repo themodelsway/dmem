@@ -33,7 +33,7 @@ class SessionTokenTests(StoreCase):
     def test_after_the_handshake_the_page_and_view_load(self):
         test_client = client()
         self.assertEqual(test_client.get("/").status_code, 200)
-        self.assertEqual(test_client.get("/api/view").json()["view"], "owner")
+        self.assertEqual(test_client.get("/api/view").json()["kind"], "ui")
 
 
 class HostAndOriginTests(StoreCase):
@@ -56,9 +56,7 @@ class HostAndOriginTests(StoreCase):
     def test_writes_are_post_only(self):
         self.assertEqual(client().get("/api/decisions/P-X/D-X/retract").status_code, 405)
 
-    def test_agent_view_refuses_every_write(self):
-        response = post(client(settings(agent_folder=self.a)), "/api/decisions/P-X/D-X/edit", {"version": 1})
-        self.assertEqual(response.status_code, 403)
+    def test_write_from_the_page_passes_the_checks(self):
         self.assertEqual(post(client(), "/api/decisions/P-X/D-X/retract", {"version": 1},
                               origin=ORIGIN).status_code, 400)
 
