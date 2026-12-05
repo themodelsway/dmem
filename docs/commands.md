@@ -72,6 +72,23 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem rebuild` rebuilds this project's derived tables from its events; `dmem rebuild --all` rebuilds every project
   and the shared store.
 
+## Hooks and caches
+
+The plugin's hooks run a small script with the first `python3` on the path (3.9 or newer). The script reads only
+cache files and never opens a store, and it prints nothing when it has nothing useful to say:
+
+- **Session start:** a brief of at most 8 lines: the project, how many decisions it has, the 5 most recent, and a
+  line naming the two skills.
+- **Each prompt:** when the prompt names a topic with decisions, up to 3 lines with the topic, the count and the
+  ids. Topics shared by other projects are marked as reference only.
+- **Session end:** one line in `harvest/queue.jsonl` in the data home (session id, transcript path, folder, time),
+  for the harvest to read later.
+
+Every `dmem` command refreshes the caches in `cache/` from the stores it already has open: `index.json` (projects,
+folders, sharing, shared topic counts) and `brief/<project>.json` (one project's own decisions). `dmem rebuild --all`
+and `dmem restore` clear them, and the next command in a project fills its part again. The caches can be deleted at
+any time.
+
 ## Projects
 
 - `dmem project list` lists this project and the projects that share; `dmem project list --all` lists every project.

@@ -11,7 +11,11 @@ and brings the relevant ones back when similar work comes up. This folder is the
 - `skills/capture-decision`: the agent records a decision once a choice is settled (a rule you state, an option you
   approve, an agreed plan), and tells you in one line with its id. It asks first only when an earlier decision on
   the same problem answered it differently.
-- Hooks and installers arrive in later releases.
+- `hooks/`: at session start, a short brief of this project's decisions; on each prompt, a one-line pointer when
+  it names a decided topic; at session end, the session is queued for a later harvest. The hook script uses only
+  the standard library, reads cache files that `dmem` keeps up to date, and prints nothing when there is nothing
+  useful. It needs `python3` (3.9 or newer) on the path.
+- Installers arrive in a later release.
 
 ## Using it now
 

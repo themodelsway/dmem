@@ -20,7 +20,7 @@ if ! command -v gitleaks >/dev/null 2>&1; then
     exit 1
 fi
 run "gitleaks" gitleaks git --pre-commit --staged --redact --no-banner
-run "ruff"  "$PY" -m ruff check plugins/dmem/src tests tools
+run "ruff"  "$PY" -m ruff check plugins/dmem/src plugins/dmem/hooks tests tools
 run "pyright" "$PY" -m pyright --project pyrightconfig.json
 run "tests" "$PY" -m unittest discover -s tests -t .
 # Staged specs must pass strict OpenSpec validation.

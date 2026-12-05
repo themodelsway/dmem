@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dmem import base, commons, config, events, ids, model, project_store, projects, registry, stores
+from dmem import base, caches, commons, config, events, ids, model, project_store, projects, registry, stores
 from dmem.base import ToolError
 from dmem.projects import GitRunner, Identity
 from dmem.stores import Store, Stores
@@ -107,6 +107,7 @@ def writing(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[Session]:
         session = Session(opened, project, identity)
         commons.reconcile(session.own, opened.commons, opened.registry, project)
         yield session
+        _refresh_caches(session)
 
 
 @contextmanager
@@ -124,6 +125,13 @@ def writing_project(project_id: str) -> Iterator[Session]:
         session = Session(opened, project, None)
         commons.reconcile(session.own, opened.commons, opened.registry, project)
         yield session
+        _refresh_caches(session)
+
+
+def _refresh_caches(session: Session) -> None:
+    """After a write session: rewrite the hook caches from the stores it has open (the project, commons, registry)."""
+    current = registry.project(session.stores.registry.conn, session.project["id"]) or session.project
+    caches.refresh(session.stores.registry.conn, session.stores.commons.conn, session.own.conn, current)
 
 
 Place = Path | str
@@ -399,6 +407,7 @@ def set_sharing(ref: str, value: str) -> dict[str, Any]:
                 commons.project_all(own, commons_store, registry_store, project)
             finally:
                 own.close()
+        caches.refresh(registry_store.conn, commons_store.conn, None, None)
         return project
     finally:
         registry_store.close()
@@ -417,6 +426,7 @@ def rebuild_all() -> int:
             stores.rebuild_derived(store)
 
     stores.open_all_projects(each)
+    caches.clear()
     registry_store, commons_store = stores.open_shared()
     try:
         by_id = {p["id"]: p for p in registry.projects(registry_store.conn)}

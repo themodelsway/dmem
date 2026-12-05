@@ -4,8 +4,8 @@ decision-memory is a plugin for Claude Code and Codex that remembers the decisio
 what was decided, why, in which context, and what it replaced. It brings the relevant ones back when similar work
 comes up, in the same project or, for technology decisions, in another one.
 
-Status: in development. The `dmem` command and two agent skills (recall before deciding, capture once settled) work;
-hooks and installers come in later releases.
+Status: in development. The `dmem` command, two agent skills (recall before deciding, capture once settled) and the
+session hooks (a brief at start, topic pointers on prompts) work; installers come in a later release.
 
 ## How data is kept
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dmem import base, commons, config, ids, operations, project_store, projects, registry, render, search, stores
+from dmem import base, caches, commons, config, ids, operations, project_store, projects, registry, render, search, stores
 from dmem.base import ToolError
 from dmem.projects import GitRunner
 from dmem.stores import Stores
@@ -52,6 +52,7 @@ def reading(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[View]:
         if opened.own is not None and project is not None:
             _catch_up(opened, project)
         yield View(opened, project, _hidden(opened.registry, project_id))
+        caches.refresh(opened.registry.conn, opened.commons.conn, opened.own.conn if opened.own else None, project)
 
 
 def _catch_up(opened: Stores, project: dict[str, Any]) -> None:
@@ -62,7 +63,7 @@ def _catch_up(opened: Stores, project: dict[str, Any]) -> None:
         with opened.own.no_wait(), opened.commons.no_wait():
             commons.reconcile(opened.own, opened.commons, opened.registry, project)
     except stores.StoreBusy:
-        return
+        pass                                      # the next command in this project catches up instead
 
 
 def _hidden(registry_store: stores.Store, project_id: str | None) -> frozenset[str]:

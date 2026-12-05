@@ -72,3 +72,10 @@ The skills SHALL be in the plugin's `skills/` folder, and both agents SHALL find
 #### Scenario: Skills folder
 - **WHEN** the plugin folder is read
 - **THEN** it has a `skills/` folder holding `recall-decisions` and `capture-decision`, and no `skills/` folder exists at the repository root
+
+### Requirement: Hooks ship in the plugin
+The plugin SHALL hold `hooks/hooks.json` declaring SessionStart, UserPromptSubmit and SessionEnd, each running `hooks/dmem_hook.py` through `python3` with the plugin folder taken from `CLAUDE_PLUGIN_ROOT`. The script SHALL NOT import the `dmem` package.
+
+#### Scenario: Hook file
+- **WHEN** `hooks/hooks.json` is read
+- **THEN** it declares the three events, and each command names `${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py`

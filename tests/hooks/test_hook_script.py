@@ -1,0 +1,137 @@
+"""session-hooks spec: the hook script that the agents run (`plugins/dmem/hooks/dmem_hook.py`)."""
+import ast
+import json
+import shutil
+import statistics
+import subprocess
+import time
+import unittest
+
+from tests.cli.support import CliCase
+from tests.hooks.support import HOOK, run_hook
+from tests.support import PLUGIN_ROOT
+
+
+class SessionStartTests(CliCase):
+    def test_brief_names_the_project_count_recent_and_skills(self):
+        for n in range(7):
+            self.record(self.a, title=f"Choice {n}", decided_at=f"2026-0{n + 1}-01")
+        result = run_hook("session-start", {"cwd": str(self.a)}, self.home)
+        lines = result.stdout.splitlines()
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(lines[0], "Decision memory for alpha: 7 decisions. Most recent:")
+        self.assertEqual(len(lines), 7)
+        self.assertIn("Choice 6", lines[1])
+        self.assertIn("recall-decisions", lines[-1])
+        self.assertIn("capture-decision", lines[-1])
+
+    def test_a_folder_inside_the_project_finds_it(self):
+        self.record(self.a)
+        inner = self.a / "src" / "deep"
+        inner.mkdir(parents=True)
+        self.assertIn("alpha", run_hook("session-start", {"cwd": str(inner)}, self.home).stdout)
+
+    def test_unknown_folder_prints_nothing(self):
+        self.record(self.a)
+        other = self.home / "elsewhere"
+        other.mkdir()
+        result = run_hook("session-start", {"cwd": str(other)}, self.home)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+
+class PromptHintTests(CliCase):
+    def test_prompt_about_a_decided_topic(self):
+        first = self.record(self.a, topics=["logging"])
+        second = self.record(self.a, topics=["logging"], title="Second logging choice")
+        result = run_hook("user-prompt", {"cwd": str(self.a), "prompt": "Change the logging format to plain text"},
+                          self.home)
+        (line,) = result.stdout.splitlines()
+        self.assertIn("Earlier decisions on logging: 2", line)
+        self.assertIn(first["short"], line)
+        self.assertIn(second["short"], line)
+        self.assertIn("recall-decisions", line)
+
+    def test_unrelated_prompt_prints_nothing(self):
+        self.record(self.a, topics=["logging"])
+        result = run_hook("user-prompt", {"cwd": str(self.a), "prompt": "Rename this variable"}, self.home)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+    def test_shared_topic_of_another_project_is_reference_only(self):
+        self.record(self.a)
+        self.record(self.b, topics=["caching"])
+        self.json_of("recall", "--cwd", self.a)
+        result = run_hook("user-prompt", {"cwd": str(self.a), "prompt": "add caching for lookups"}, self.home)
+        self.assertIn("Other projects made 1 technical decision on caching (reference only)", result.stdout)
+
+    def test_private_topic_of_another_project_never_shows(self):
+        self.record(self.a)
+        self.record(self.b, topics=["caching"], scope="project")
+        self.json_of("recall", "--cwd", self.a)
+        self.assertEqual(run_hook("user-prompt", {"cwd": str(self.a), "prompt": "caching"}, self.home).stdout, "")
+
+    def test_at_most_three_lines(self):
+        for key in ("alpha-one", "beta-two", "gamma-three", "delta-four"):
+            self.record(self.a, topics=[key])
+        prompt = "one two three four alpha beta gamma delta"
+        lines = run_hook("user-prompt", {"cwd": str(self.a), "prompt": prompt}, self.home).stdout.splitlines()
+        self.assertEqual(len(lines), 3)
+
+
+class SessionEndTests(CliCase):
+    def test_session_end_queues_the_session(self):
+        payload = {"cwd": str(self.a), "session_id": "s-1", "transcript_path": "/tmp/t.jsonl"}
+        run_hook("session-end", payload, self.home)
+        run_hook("session-end", {**payload, "session_id": "s-2"}, self.home)
+        lines = (self.home / "harvest" / "queue.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line)["session_id"] for line in lines], ["s-1", "s-2"])
+        self.assertEqual(json.loads(lines[0])["transcript_path"], "/tmp/t.jsonl")
+
+    def test_no_data_home_writes_nothing(self):
+        missing = self.home / "not-initialized"
+        result = run_hook("session-end", {"session_id": "s-1"}, missing)
+        self.assertEqual(result.returncode, 0)
+        self.assertFalse(missing.exists())
+
+
+class RobustnessTests(CliCase):
+    def test_broken_input_and_missing_caches_exit_0_silently(self):
+        for event, stdin in (("session-start", "{not json"), ("user-prompt", "[]"), ("bogus", "{}"), ("", "")):
+            with self.subTest(event=event):
+                result = run_hook(event, stdin, self.home / "nothing-here")
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_fast_on_a_cached_home(self):
+        for n in range(30):
+            self.record(self.a, title=f"Choice {n}", topics=[f"area-{n}"])
+        timings = []
+        for _ in range(5):
+            start = time.perf_counter()
+            run_hook("user-prompt", {"cwd": str(self.a), "prompt": "area work"}, self.home)
+            timings.append(time.perf_counter() - start)
+        self.assertLess(statistics.median(timings), 0.1)
+
+
+class ScriptRuleTests(unittest.TestCase):
+    def test_parses_as_python_3_9(self):
+        ast.parse(HOOK.read_text(encoding="utf-8"), feature_version=(3, 9))
+
+    def test_imports_only_the_standard_library_and_never_a_store(self):
+        tree = ast.parse(HOOK.read_text(encoding="utf-8"))
+        names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        self.assertEqual(names - {"__future__", "json", "os", "re", "sys", "datetime", "pathlib", "typing"}, set())
+
+    def test_system_python3_runs_it(self):
+        python3 = shutil.which("python3")
+        if python3 is None:
+            self.skipTest("no python3 on the path")
+        result = subprocess.run([python3, "-I", str(HOOK), "session-start"], input="{}", capture_output=True,
+                                text=True, timeout=30, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_hooks_file_declares_the_three_events(self):
+        config = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertEqual(set(config), {"SessionStart", "UserPromptSubmit", "SessionEnd"})
+        for event, groups in config.items():
+            (command,) = [h["command"] for g in groups for h in g["hooks"]]
+            self.assertIn('"${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py"', command, event)

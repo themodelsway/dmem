@@ -1,0 +1,63 @@
+# session-hooks Specification
+
+## Purpose
+
+Keep the decision memory present without anyone asking: a short brief at session start, a one-line pointer when a prompt names a decided topic, and a queue of finished sessions for the harvest. All of this comes from a small standard-library script that reads only caches, never a store, and never gets in the agent's way.
+
+## Requirements
+
+### Requirement: Session brief
+At session start, the hook SHALL print a brief for the project of the session's folder, in at most 8 lines:
+- the project name and the number of its accepted decisions;
+- up to 5 of its most recent accepted decisions as listing lines;
+- one line saying to use `recall-decisions` before settling a choice and `capture-decision` once one is settled.
+
+It SHALL print nothing when the folder belongs to no project with decisions.
+
+#### Scenario: Project with decisions
+- **WHEN** a session starts in a project with 7 accepted decisions
+- **THEN** the output names the project and the count, lists the 5 most recent, and names both skills
+
+#### Scenario: Unknown folder
+- **WHEN** a session starts in a folder no project was seen in
+- **THEN** the hook prints nothing and exits 0
+
+### Requirement: Topic hint on a prompt
+On each prompt, the hook SHALL print at most 3 lines when the prompt's words match topics the project can see. Each line gives the topic, the number of decisions and up to 3 short ids for the project's own decisions, or the count marked as reference for shared decisions of other projects. It SHALL print nothing when no topic matches.
+
+#### Scenario: Prompt about a decided topic
+- **WHEN** the project has 2 decisions under `logging` and the prompt asks to change the logging format
+- **THEN** one line names `logging`, the count 2 and both ids, and points at `recall-decisions`
+
+#### Scenario: Unrelated prompt
+- **WHEN** no topic word appears in the prompt
+- **THEN** the hook prints nothing
+
+### Requirement: Harvest queue
+At session end, the hook SHALL append one JSON line to `harvest/queue.jsonl` in the data home, with the session id, the transcript path, the folder and the time. It SHALL do nothing when the data home does not exist.
+
+#### Scenario: Session ends
+- **WHEN** a session ends in an initialized data home
+- **THEN** the queue gains one line with that session's id and transcript path
+
+### Requirement: Hooks never get in the way
+The hook script SHALL exit 0 in every case, SHALL NOT open a store, SHALL read only the cache files and its input, and SHALL finish within 100 ms on a cached data home. It SHALL use only the Python standard library and run on Python 3.9 or newer.
+
+#### Scenario: Broken input
+- **WHEN** the hook gets invalid JSON on stdin or the caches are missing
+- **THEN** it prints nothing and exits 0
+
+### Requirement: Caches follow every session
+`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the stores that session has open, and SHALL write each file under a temporary name and then rename it. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches, and a sharing change SHALL rewrite the index.
+
+#### Scenario: Record updates the brief
+- **WHEN** a decision is recorded in a project
+- **THEN** that project's brief cache counts it and lists it first
+
+#### Scenario: Private decisions stay out of other briefs
+- **WHEN** project B records a `project`-scope decision under `area-c`
+- **THEN** no cache file used for project A mentions `area-c` or the decision
+
+#### Scenario: Unshared project
+- **WHEN** project B's sharing is set to `none`
+- **THEN** the index's shared topics no longer count B's decisions
