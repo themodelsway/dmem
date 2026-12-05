@@ -140,9 +140,14 @@ def _confirmed(conn: sqlite3.Connection, event: Event) -> None:
     _history(conn, event["data"]["id"], event, {"kind": "confirmed"})
 
 
+def _pruned(_conn: sqlite3.Connection, _event: Event) -> None:
+    """A prune's record (its ids and filters); the pruned decisions' own events are already gone."""
+
+
 HANDLERS: Final[dict[str, Callable[[sqlite3.Connection, Event], None]]] = {
     "decision.recorded": _recorded, "decision.edited": _edited, "decision.deprecated": _deprecated,
     "decision.retracted": _retracted, "decision.linked": _linked, "decision.confirmed": _confirmed,
+    "store.pruned": _pruned,
 }
 
 

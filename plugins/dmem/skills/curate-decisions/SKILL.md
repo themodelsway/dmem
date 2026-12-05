@@ -1,0 +1,56 @@
+---
+name: curate-decisions
+description: Tidy this project's decision memory when the user asks to clean up, prune or delete decisions, to review unreviewed ones, to merge duplicate topics, or to fix a project after its folder moved. Use only when the user asks for one of these.
+---
+
+# Curate decisions
+
+Every change here is done only after the user agrees. Retract is the normal way to drop a wrong decision; prune
+removes for good and is for content the user does not want kept at all.
+
+<!-- shared:preflight -->
+## Running dmem
+
+- The plugin folder is the folder two levels above this skill's folder (the one holding `pyproject.toml`).
+- Run every command from the project folder as `uv run --project <plugin folder> dmem ...`. If the plugin folder
+  is unknown and a `dmem` command is on the path, run `dmem ...` directly.
+- First run `dmem status --setup`. It prints one word:
+  - `ok`: go on.
+  - `not-initialized`: run `dmem init`, then tell the user in one line:
+    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+  - `store-error`: stop using the memory for this session and tell the user:
+    > The decision memory could not be opened. Run its status check when convenient.
+- If `uv` is missing, stop and tell the user:
+  > The decision memory needs the uv tool, which is not installed.
+- Output is JSON. Never print the user's home folder in full.
+<!-- /shared:preflight -->
+
+## Review unreviewed decisions
+
+List them with `dmem recall --review unreviewed --format text`, read the unclear ones with `dmem show <ids>`, and ask
+the user which to keep. Then `dmem confirm D-7F3K D-9Q2M` for those kept and `dmem retract D-4HXA` for those that
+were recorded in error.
+
+## Prune: always a dry run first
+
+1. Run the prune without `--apply`, with ids or filters: `dmem prune --status retracted`,
+   `dmem prune --before 2025-01`, `dmem prune --topic area-a`, `dmem prune --unreviewed-only` or `dmem prune D-4HXA`.
+   It changes nothing and lists what would go.
+2. Show the user the list and ask, in plain words:
+   > These 4 decisions would be deleted for good, not just hidden. Delete them?
+3. Only after a clear yes, run the same command with `--apply`. Tell the user that a backup taken just before still
+   holds them, and that deleting that backup folder removes them completely.
+
+If prune refuses because a decision replaced one that is kept, prune both or neither, as the user prefers.
+
+## Moved folders
+
+- `dmem project refresh` checks every project's folder; a moved git checkout found nearby is linked, and a
+  missing one is reported (its decisions are kept). Pass `--roots <folder>` to search elsewhere.
+- `dmem project link <folder> --to <project>` adds a folder to a project by hand (for a folder that is not a git
+  checkout).
+
+## Topics
+
+Run `dmem topics` to see the keys and their counts. When two keys mean the same thing, ask the user which to keep,
+then `dmem topics merge <old> <new>`; every decision moves to the kept key, and its history keeps the change.

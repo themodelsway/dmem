@@ -14,6 +14,8 @@ and brings the relevant ones back when similar work comes up. This folder is the
 - `skills/harvest-decisions`: imports the decisions already made in the project from agent transcripts, agent
   memory, instruction files and OpenSpec designs, as unreviewed records, and asks you only about conflicts and
   unclear ones.
+- `skills/curate-decisions`: on request, reviews unreviewed decisions, prunes (always a dry run first), links moved
+  folders and merges duplicate topics.
 - `hooks/`: at session start, a short brief of this project's decisions; on each prompt, a one-line pointer when
   it names a decided topic; at session end, the session is queued for a later harvest. The hook script uses only
   the standard library, reads cache files that `dmem` keeps up to date, and prints nothing when there is nothing

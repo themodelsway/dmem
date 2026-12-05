@@ -118,12 +118,26 @@ folders, sharing, shared topic counts) and `brief/<project>.json` (one project's
 and `dmem restore` clear them, and the next command in a project fills its part again. The caches can be deleted at
 any time.
 
+## Pruning and tidying
+
+- `dmem prune --status retracted` lists the decisions that would be removed for good (also by id, `--before DATE`,
+  `--topic T` and `--unreviewed-only`, combined); nothing changes without `--apply`. With `--apply` a backup is taken
+  first, the decisions and every link to them are removed from the project's event log and from the shared store,
+  and one `store.pruned` event records only the ids and filters. The backup still holds them: delete that backup
+  folder to remove them completely. A decision that replaced one that is kept cannot be pruned alone.
+- `dmem topics merge logs logging` moves every decision of this project from `logs` (and the topics below it) to
+  `logging`, one edit each.
+
 ## Projects
 
 - `dmem project list` lists this project and the projects that share; `dmem project list --all` lists every project.
 - `dmem project show alpha` shows a project's identity and every folder it was seen in.
 - `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely, from that
   moment on; `dmem project set alpha sharing tech` shares its technology decisions again.
+- `dmem project refresh` checks every project's folder: a moved git checkout found near the known folders (or under
+  `--roots DIR`) is linked, and a missing one is reported; decisions are always kept.
+- `dmem project link ../new-place --to alpha` adds a folder to a project by hand; a folder of another project is
+  refused.
 - A repository and its fork are separate projects (their `origin` differs). A checkout of the same history without
   an `origin` joins the project it was last seen in; if it could belong to several, the command stops and asks for
   `git remote add origin URL`.

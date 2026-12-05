@@ -1,4 +1,4 @@
-"""The `project` subcommand: list, show and set (sharing)."""
+"""The `project` subcommand: list, show, set (sharing), link and refresh (moved folders)."""
 from __future__ import annotations
 
 import argparse
@@ -60,6 +60,22 @@ def cmd_set(args: argparse.Namespace) -> None:
     print(f"{project['name']}: sharing is now {project['sharing']}.")
 
 
+def cmd_link(args: argparse.Namespace) -> None:
+    """Add a folder to a project (a moved folder, or one that is not a git checkout)."""
+    from dmem import curation  # pylint: disable=import-outside-toplevel
+    done = curation.link_folder(common.user_path(args.path), args.to)
+    _print({"dmem": 1, "kind": "project-link", "items": [done]}, args.format,
+           lambda i: f"{i['path']} now belongs to {i['project']}.")
+
+
+def cmd_refresh(args: argparse.Namespace) -> None:
+    """Check every project's folder; link moved checkouts found under the roots; report missing ones."""
+    from dmem import curation  # pylint: disable=import-outside-toplevel
+    found = curation.refresh([common.user_path(r) for r in args.roots] if args.roots else None)
+    _print({"dmem": 1, "kind": "project-refresh", "items": found}, args.format,
+           lambda i: f"{i['project']}: {i['status']} {i['path']}".rstrip())
+
+
 def _print(response: dict[str, Any], fmt: str, line: Any) -> None:
     if fmt == "json":
         common.emit(common.dump_json(response))
@@ -69,7 +85,7 @@ def _print(response: dict[str, Any], fmt: str, line: Any) -> None:
 
 def register(sub: Any) -> None:
     """Add `project list|show|set`."""
-    project = sub.add_parser("project", help="projects: list, show, set sharing")
+    project = sub.add_parser("project", help="projects: list, show, set sharing, link and refresh moved folders")
     verbs = project.add_subparsers(dest="verb", required=True, metavar="VERB")
     p = verbs.add_parser("list", help="this project and the projects that share")
     p.add_argument("--all", action="store_true", help="every project, including private ones")
@@ -77,6 +93,15 @@ def register(sub: Any) -> None:
     p = verbs.add_parser("show", help="one project and its folders")
     p.add_argument("project", metavar="P", help="a project name or id")
     p.set_defaults(fn=cmd_show)
+    p = verbs.add_parser("link", help="add a folder to a project (a moved folder)")
+    p.add_argument("path", metavar="PATH")
+    p.add_argument("--to", required=True, metavar="P", help="a project name or id")
+    p.set_defaults(fn=cmd_link)
+    p = verbs.add_parser("refresh", help="check every project's folder and find moved checkouts")
+    p.add_argument("--roots", nargs="+", metavar="DIR", help="where to look (default: around the known folders)")
+    p.set_defaults(fn=cmd_refresh)
+    for name in ("link", "refresh"):
+        shared.add_format(verbs.choices[name])
     for name in ("list", "show"):
         shared.add_cwd(verbs.choices[name])
         shared.add_format(verbs.choices[name])

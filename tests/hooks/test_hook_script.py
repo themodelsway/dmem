@@ -119,7 +119,7 @@ class ScriptRuleTests(unittest.TestCase):
         tree = ast.parse(HOOK.read_text(encoding="utf-8"))
         names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        self.assertEqual(names - {"__future__", "json", "os", "re", "sys", "datetime", "pathlib", "typing"}, set())
+        self.assertEqual(names - {"__future__", "json", "os", "re", "subprocess", "sys", "datetime", "pathlib", "typing"}, set())
 
     def test_system_python3_runs_it(self):
         python3 = shutil.which("python3")

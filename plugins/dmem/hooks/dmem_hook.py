@@ -2,7 +2,7 @@
 
 Run by the agent as `python3 dmem_hook.py session-start|user-prompt|session-end` with the hook's JSON on standard
 input. It uses only the standard library and runs on Python 3.9 or newer, so it needs no environment of its own. It
-reads only the cache files that `dmem` writes, never a store, prints nothing when it has nothing useful to say, and
+reads only the cache files that `dmem` writes (and asks git for a checkout's root commit), never a store, prints nothing when it has nothing useful to say, and
 always exits 0.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,13 +36,28 @@ def read_json(path: Path) -> Any:
 
 
 def project_of(cwd: str, index: dict[str, Any]) -> str | None:
-    """The id of the project whose folder holds `cwd` (the nearest listed folder), or None."""
+    """The id of the project whose folder holds `cwd` (the nearest listed folder), else the project with the same git
+    root commit (a moved or new checkout), or None."""
     owners = {path: pid for pid, p in index.get("projects", {}).items() for path in p.get("paths", [])}
     folder = Path(os.path.realpath(cwd))
     for candidate in (folder, *folder.parents):
         if str(candidate) in owners:
             return owners[str(candidate)]
+    roots = git_roots(str(folder))
+    for pid, project in index.get("projects", {}).items():
+        if roots and roots & set(project.get("roots") or []):
+            return pid
     return None
+
+
+def git_roots(folder: str) -> set[str]:
+    """The root commits of the git checkout holding `folder` (empty when it is not one, or git is missing)."""
+    try:
+        found = subprocess.run(["git", "-C", folder, "rev-list", "--max-parents=0", "HEAD"], capture_output=True,
+                               text=True, timeout=2, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return set(found.stdout.split()) if found.returncode == 0 else set()
 
 
 def session_start(cwd: str, home: Path) -> list[str]:

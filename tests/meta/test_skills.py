@@ -4,7 +4,7 @@ import unittest
 
 from tests.support import PLUGIN_ROOT, REPO_ROOT
 
-SKILLS = ("recall-decisions", "capture-decision", "harvest-decisions")
+SKILLS = ("recall-decisions", "capture-decision", "harvest-decisions", "curate-decisions")
 SHARED = re.compile(r"<!-- shared:(\w+) -->\n(.*?)<!-- /shared:\1 -->", re.S)
 AGENT_NAMES = ("claude", "codex", "chatgpt", "openai", "anthropic", "gpt", "gemini", "copilot", "cursor", "opus",
                "sonnet", "haiku")
@@ -102,6 +102,12 @@ class SkillRuleTests(unittest.TestCase):
                         "dmem check -", "dmem recall --review unreviewed"):
             self.assertIn(command, text)
         self.assertIn("more than 50 windows", text)
+
+    def test_curate_prunes_only_after_a_dry_run_and_a_yes(self):
+        text = skill_text("curate-decisions")
+        self.assertLess(text.index("Run the prune without `--apply`"), text.index("Only after a clear yes"))
+        for command in ("dmem project refresh", "dmem topics merge", "dmem confirm", "dmem retract"):
+            self.assertIn(command, text)
 
     def test_capture_title_rule_and_topics(self):
         text = skill_text("capture-decision")

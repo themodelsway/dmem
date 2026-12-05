@@ -19,7 +19,7 @@ import sys
 from collections.abc import Sequence
 
 from dmem import common
-from dmem.cli import admin, harvest, project, read, ui, write
+from dmem.cli import admin, curate, harvest, project, read, ui, write
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     read.register(sub)
     project.register(sub)
     harvest.register(sub)
+    curate.register(sub)
     ui.register(sub)
     return parser
 

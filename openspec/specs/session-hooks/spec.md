@@ -61,3 +61,10 @@ The hook script SHALL exit 0 in every case, SHALL NOT open a store, SHALL read o
 #### Scenario: Unshared project
 - **WHEN** project B's sharing is set to `none`
 - **THEN** the index's shared topics no longer count B's decisions
+
+### Requirement: Moved checkout at session start
+When the session's folder is not a known folder of any project, the hook SHALL compare the folder's git root commit with the root commits in the cache index and, on a match, print that project's brief.
+
+#### Scenario: Same repository in a new place
+- **WHEN** a project's checkout is cloned to a folder dmem has never seen and a session starts there
+- **THEN** the brief of that project is printed

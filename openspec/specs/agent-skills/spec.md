@@ -99,3 +99,10 @@ The plugin SHALL also ship `skills/harvest-decisions/SKILL.md`, with the same fr
 #### Scenario: Three skills
 - **WHEN** the plugin's skills folder is read
 - **THEN** it holds `recall-decisions`, `capture-decision` and `harvest-decisions`, each with an identical preflight block
+
+### Requirement: Curate skill ships
+The plugin SHALL also ship `skills/curate-decisions/SKILL.md`, with the same front matter rules and the same shared preflight block as the other skills.
+
+#### Scenario: Four skills
+- **WHEN** the plugin's skills folder is read
+- **THEN** it holds `recall-decisions`, `capture-decision`, `harvest-decisions` and `curate-decisions`

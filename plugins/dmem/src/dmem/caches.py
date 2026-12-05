@@ -56,8 +56,8 @@ def _write(path: Path, data: dict[str, Any]) -> None:
 
 
 def index(registry_conn: sqlite3.Connection, commons_conn: sqlite3.Connection) -> dict[str, Any]:
-    """Projects (name, sharing, folders) and the commons' accepted topic counts by project."""
-    projects = {p["id"]: {"name": p["name"], "sharing": p["sharing"],
+    """Projects (name, sharing, git root commits, folders) and the commons' accepted topic counts by project."""
+    projects = {p["id"]: {"name": p["name"], "sharing": p["sharing"], "roots": p["roots"],
                           "paths": [row["path"] for row in registry.paths(registry_conn, p["id"])]}
                 for p in registry.projects(registry_conn)}
     shared: dict[str, dict[str, int]] = {}
