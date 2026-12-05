@@ -6,13 +6,19 @@ and brings the relevant ones back when similar work comes up. This folder is the
 ## What is here
 
 - `src/`, `pyproject.toml`, `.python-version`: the `dmem` command the skills run.
-- Skills, hooks and installers arrive in later releases.
+- `skills/recall-decisions`: the agent looks up earlier decisions before it proposes or settles a choice, and when
+  you ask what was decided or why.
+- `skills/capture-decision`: the agent records a decision once a choice is settled (a rule you state, an option you
+  approve, an agreed plan), and tells you in one line with its id. It asks first only when an earlier decision on
+  the same problem answered it differently.
+- Hooks and installers arrive in later releases.
 
 ## Using it now
 
-This release ships the `dmem` command only; the skills that let an agent call it come later. It needs
-[uv](https://docs.astral.sh/uv/), which installs the pinned Python (see `.python-version`) on first use. From this
-folder:
+The skills run the command as `uv run --project <this folder> dmem ...` from your project folder, so no install step
+is needed yet. It needs [uv](https://docs.astral.sh/uv/), which installs the pinned Python (see `.python-version`)
+and the dependencies on first use; that first run may need the network once, and creates `.venv` and `uv.lock` in
+this folder. To use the command yourself, from this folder:
 
 ```
 uv run dmem init          # creates the data folder, ~/.dmem

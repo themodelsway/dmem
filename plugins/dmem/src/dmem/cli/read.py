@@ -1,4 +1,4 @@
-"""Subcommands that read decisions: recall, show, trace and export."""
+"""Subcommands that read decisions: recall, show, trace, topics and export."""
 from __future__ import annotations
 
 import argparse
@@ -70,10 +70,30 @@ def cmd_recall(args: argparse.Namespace) -> None:
 
 
 def cmd_show(args: argparse.Namespace) -> None:
-    """One decision with every field (and with --history, its history)."""
+    """One or more decisions with every field (and with --history, their history), in the order given.
+
+    Raises:
+        ToolError: any id is unknown or ambiguous; nothing is shown, and each bad id gets its own line.
+    """
     with queries.reading(shared.folder(args)) as view:
-        row = queries.find(view, args.id)
-        shared.show(render.envelope("show", view.project, [queries.card(view, row, args.history)]), args.format)
+        rows, problems = [], []
+        for id_text in dict.fromkeys(args.ids):
+            try:
+                rows.append(queries.find(view, id_text))
+            except ToolError as exc:
+                problems.append(str(exc))
+        if problems:
+            raise ToolError("\n".join(problems))
+        cards = [queries.card(view, row, args.history) for row in rows]
+        shared.show(render.envelope("show", view.project, cards), args.format)
+
+
+def cmd_topics(args: argparse.Namespace) -> None:
+    """The topic keys this project can see, with the number of accepted decisions under each."""
+    with queries.reading(shared.folder(args)) as view:
+        found = queries.topic_counts(view, args.prefix)
+        response = render.envelope("topics", view.project, [], topics=[{"topic": k, "count": n} for k, n in found])
+    shared.show(response, args.format)
 
 
 def _sections(view: queries.View, row: dict[str, Any], depth: int) -> dict[str, list[dict[str, Any]]]:
@@ -157,9 +177,9 @@ def register(sub: Any) -> None:
     p.add_argument("--budget", type=common.positive_int, default=10, metavar="N", help="items per page (default 10)")
     p.add_argument("--page", type=common.positive_int, default=1, metavar="N")
     p.set_defaults(fn=cmd_recall)
-    p = sub.add_parser("show", help="one decision with every field")
-    p.add_argument("id", metavar="ID")
-    p.add_argument("--history", action="store_true", help="also list every change to it")
+    p = sub.add_parser("show", help="one or more decisions with every field")
+    p.add_argument("ids", nargs="+", metavar="ID")
+    p.add_argument("--history", action="store_true", help="also list every change to each")
     p.set_defaults(fn=cmd_show)
     p = sub.add_parser("trace", help="a decision's chain and neighbours, or where a topic first came up")
     p.add_argument("id", nargs="?", metavar="ID")
@@ -167,7 +187,10 @@ def register(sub: Any) -> None:
     p.add_argument("--depth", type=common.positive_int, default=5, metavar="N", help="chain steps (default 5)")
     p.add_argument("--budget", type=common.positive_int, default=10, metavar="N")
     p.set_defaults(fn=cmd_trace)
-    for name in ("recall", "show", "trace"):
+    p = sub.add_parser("topics", help="the topic keys this project can see, with counts")
+    p.add_argument("--prefix", type=topic_key, metavar="P", help="only this topic and topics below it")
+    p.set_defaults(fn=cmd_topics)
+    for name in ("recall", "show", "trace", "topics"):
         shared.add_cwd(sub.choices[name])
         shared.add_format(sub.choices[name])
     p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files")

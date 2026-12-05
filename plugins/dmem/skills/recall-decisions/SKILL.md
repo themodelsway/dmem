@@ -1,0 +1,56 @@
+---
+name: recall-decisions
+description: Look up the decisions already made in this project (and shared technical decisions from the user's other projects) before proposing or settling a choice. Use at the start of work in a project, when a topic comes up that may have been decided before (a library, a design, a convention, a tool), or when the user asks "what did we decide about…" or "why did we…".
+---
+
+# Recall decisions
+
+Earlier decisions are defaults: follow them, or depart from them on purpose and say why. They are not rules.
+
+<!-- shared:preflight -->
+## Running dmem
+
+- The plugin folder is the folder two levels above this skill's folder (the one holding `pyproject.toml`).
+- Run every command from the project folder as `uv run --project <plugin folder> dmem ...`. If the plugin folder
+  is unknown and a `dmem` command is on the path, run `dmem ...` directly.
+- First run `dmem status --setup`. It prints one word:
+  - `ok`: go on.
+  - `not-initialized`: run `dmem init`, then tell the user in one line:
+    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+  - `store-error`: stop using the memory for this session and tell the user:
+    > The decision memory could not be opened. Run its status check when convenient.
+- If `uv` is missing, stop and tell the user:
+  > The decision memory needs the uv tool, which is not installed.
+- Output is JSON. Never print the user's home folder in full.
+<!-- /shared:preflight -->
+
+## Look up before deciding
+
+1. **Scan.** Run two or three short queries, one line per decision:
+   - the words the user used: `dmem recall --query "retry failed calls" --format text`
+   - the words a stored title would likely use, such as the technology or the failure: `dmem recall --query "backoff timeout" --format text`
+   - a topic, when one fits: run `dmem topics` once to see the keys, then `dmem recall --topic area-a --format text`
+
+   Merge the lines by id. Each line reads `id date who [topic] title`, where `who` is `u` (the user decided),
+   `a` (the agent decided) or `a+u` (the agent proposed and the user approved).
+2. **Read in full.** Pick the one to three relevant ids and read them with one call:
+   `dmem show D-7F3K D-9Q2M`. Only the full card has the context, the rejected alternatives and the links.
+3. **Use what you found.**
+   - Cite the id when a decision shapes what you propose ("as decided in D-7F3K").
+   - If you are about to go against an accepted decision, say so and why before going ahead.
+   - A superseded or deprecated decision is history. Follow its replacement instead.
+
+## Decisions from other projects
+
+Lines ending in `(reference only: <project>)` and items with `direction_of_use` come from the user's other projects.
+Use them only for technical reasoning: what worked, what failed, and why. Never carry that project's business,
+product or domain details into this project, its files, or your memory. When the output starts with the `ensure`
+line, follow it.
+
+## When the user asks
+
+For "what did we decide about X" or "why did we choose Y", scan as above and answer from the cards in plain words,
+with the ids. Use `dmem trace D-7F3K` for what a decision replaced and what replaced it, and
+`dmem trace --topic area-a` for where a topic first came up.
+
+If nothing relevant is found, go on without mentioning the memory.

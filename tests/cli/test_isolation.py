@@ -25,7 +25,8 @@ class FileAccessTests(CliCase):
         own = self.ids[self.b]
         commands = [("recall", "--cwd", self.b), ("recall", "--query", "choice", "--cwd", self.b),
                     ("recall", "--project", "alpha", "--cwd", self.b), ("show", own["id"], "--cwd", self.b),
-                    ("trace", own["id"], "--cwd", self.b), ("trace", "--topic", "area-a", "--cwd", self.b),
+                    ("trace", own["id"], "--cwd", self.b), ("trace", "--topic", "area-a", "--cwd", self.b), ("topics", "--cwd", self.b),
+                    ("show", own["id"], self.ids[self.a]["id"], "--cwd", self.b),
                     ("export", "--format", "jsonl", "-o", self.home / "b.jsonl", "--cwd", self.b),
                     ("record", "-", "--cwd", self.b)]
         mine = None

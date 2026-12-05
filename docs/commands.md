@@ -39,7 +39,11 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   decisions that pass every other filter.
 - `dmem recall --as-of 2026-03-15` shows the decisions that were in effect on that date.
 - `dmem recall --topic area-a/item-a --page 2` shows the next page; `--budget 20` changes the page size.
-- `dmem show 7F3K --history` shows one decision with every field and every change to it.
+- `dmem show 7F3K --history` shows one decision with every field and every change to it. `dmem show 7F3K 9Q2M`
+  shows several in the order given; if any id is unknown, nothing is shown and each bad id is named.
+- `dmem topics` lists the topic keys this project can see (its own and the shared tech ones), with the number of
+  accepted decisions under each; `--prefix area-a` keeps only `area-a` and the topics below it. Reuse a listed key
+  rather than inventing a near-duplicate.
 - `dmem trace 7F3K` shows a decision's supersedes chain, dependencies, and the same problem answered in other projects.
 - `dmem trace --topic area-a/item-b` shows where a topic first came up and what followed.
 

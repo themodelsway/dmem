@@ -225,6 +225,27 @@ def visible_with_topic(view: View, topic: str) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["decided_start"], r["id"]))
 
 
+# ---------------------------------------------------------------- topics
+
+def topic_counts(view: View, prefix: str | None = None) -> list[tuple[str, int]]:
+    """(topic key, accepted decisions tagged with it) for every key this view can see, sorted by key.
+
+    Own decisions come from the project store and other projects' from the commons, without hidden projects.
+    With `prefix`, only that key and keys below it.
+    """
+    counts: dict[str, int] = {}
+    sources = [(view.stores.commons.conn, """SELECT et.topic_key, e.project_id FROM entry_topics et
+               JOIN entries e ON e.id = et.entry_id WHERE e.status = 'accepted'""")]
+    if view.stores.own is not None:
+        sources.append((view.stores.own.conn, """SELECT dt.topic_key, NULL FROM decision_topics dt
+               JOIN decisions d ON d.id = dt.decision_id WHERE d.status = 'accepted'"""))
+    for conn, sql in sources:
+        for key, project_id in conn.execute(sql):
+            if project_id not in view.hidden and (prefix is None or key == prefix or key.startswith(prefix + "/")):
+                counts[key] = counts.get(key, 0) + 1
+    return sorted(counts.items())
+
+
 # ---------------------------------------------------------------- export and status
 
 def own_cards(view: View) -> list[dict[str, Any]]:

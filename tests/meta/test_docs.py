@@ -1,13 +1,14 @@
-"""Every `dmem ...` command written in the docs names real subcommands and options on that exact subcommand."""
+"""Every `dmem ...` command written in the docs and skills names real subcommands and options on that exact subcommand."""
 import argparse
 import re
 import shlex
 import unittest
 
 from dmem.cli import main as cli
-from tests.support import REPO_ROOT
+from tests.support import PLUGIN_ROOT, REPO_ROOT
 
-DOCS = [REPO_ROOT / "README.md", REPO_ROOT / "AGENTS.md", *(REPO_ROOT / "docs").rglob("*.md")]
+DOCS = [REPO_ROOT / "README.md", REPO_ROOT / "AGENTS.md", *(REPO_ROOT / "docs").rglob("*.md"),
+        *(PLUGIN_ROOT / "skills").glob("*/SKILL.md")]
 SPAN = re.compile(r"`(dmem [^`]+)`")
 
 

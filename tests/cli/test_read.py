@@ -170,3 +170,62 @@ class ExportTests(CliCase):
         self.assertIn("## Consequences", new)
         self.assertIn("## Alternatives considered", new)
         self.assertIn("(0002-new-choice.md)", (folder / files[0]).read_text(encoding="utf-8"))
+
+
+class ShowManyTests(CliCase):
+    def test_two_ids_in_the_order_given(self):
+        first = self.record(self.a, title="First")
+        second = self.record(self.a, title="Second")
+        out = self.json_of("show", second["short"], first["short"], "--cwd", self.a)
+        self.assertEqual([i["title"] for i in out["items"]], ["Second", "First"])
+        self.assertIn("context", out["items"][0])
+
+    def test_one_unknown_id_shows_nothing(self):
+        first = self.record(self.a)
+        code, out, err = self.dmem("show", first["short"], "ZZZZ", "QQQQ", "--cwd", self.a)
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(len([line for line in err.splitlines() if "ZZZZ" in line or "QQQQ" in line]), 2)
+
+    def test_history_for_each(self):
+        first = self.record(self.a, title="First")
+        second = self.record(self.a, title="Second")
+        self.assertEqual(self.dmem("edit", first["short"], "why", "A clearer reason.", "--cwd", self.a)[0], 0)
+        out = self.json_of("show", first["short"], second["short"], "--history", "--cwd", self.a)
+        self.assertTrue(all("history" in i for i in out["items"]))
+
+
+class TopicsTests(CliCase):
+    def test_own_and_shared_topics_with_counts(self):
+        self.record(self.a, topics=["area-a/item-a"])
+        self.record(self.a, topics=["area-a/item-a", "area-d"])
+        self.record(self.b, topics=["area-b"])
+        out = self.json_of("topics", "--cwd", self.a)
+        self.assertEqual(out["topics"], [{"topic": "area-a/item-a", "count": 2}, {"topic": "area-b", "count": 1},
+                                         {"topic": "area-d", "count": 1}])
+
+    def test_other_projects_private_topic_is_not_listed(self):
+        self.record(self.a)
+        self.record(self.b, topics=["area-c"], scope="project")
+        keys = [t["topic"] for t in self.json_of("topics", "--cwd", self.a)["topics"]]
+        self.assertNotIn("area-c", keys)
+
+    def test_unshared_projects_topics_are_not_listed(self):
+        self.record(self.a)
+        self.record(self.b, topics=["area-b"])
+        self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none")[0], 0)
+        keys = [t["topic"] for t in self.json_of("topics", "--cwd", self.a)["topics"]]
+        self.assertNotIn("area-b", keys)
+
+    def test_prefix_and_retracted(self):
+        kept = self.record(self.a, topics=["area-a/item-a"])
+        self.record(self.a, topics=["area-ab"])
+        gone = self.record(self.a, topics=["area-a/item-b"])
+        self.assertEqual(self.dmem("retract", gone["short"], "--cwd", self.a)[0], 0)
+        out = self.json_of("topics", "--prefix", "area-a", "--cwd", self.a)
+        self.assertEqual(out["topics"], [{"topic": "area-a/item-a", "count": 1}])
+        del kept
+
+    def test_text_form(self):
+        self.record(self.a)
+        code, out, _ = self.dmem("topics", "--cwd", self.a, "--format", "text")
+        self.assertEqual((code, out), (0, "area-a/item-a (1)\n"))

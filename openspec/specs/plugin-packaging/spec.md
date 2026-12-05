@@ -65,3 +65,10 @@ The repository root SHALL be a uv workspace whose only member is the plugin, wit
 #### Scenario: Python pin drift
 - **WHEN** the root `.python-version` differs from the plugin's
 - **THEN** the test suite fails and shows both values
+
+### Requirement: Skills ship in the plugin
+The skills SHALL be in the plugin's `skills/` folder, and both agents SHALL find them when the plugin is installed. If the Codex manifest must name the skills folder, it SHALL do so.
+
+#### Scenario: Skills folder
+- **WHEN** the plugin folder is read
+- **THEN** it has a `skills/` folder holding `recall-decisions` and `capture-decision`, and no `skills/` folder exists at the repository root

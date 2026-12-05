@@ -1,0 +1,98 @@
+"""agent-skills spec: the skill files, their front matter, the shared preflight block and the text rules."""
+import re
+import unittest
+
+from tests.support import PLUGIN_ROOT, REPO_ROOT
+
+SKILLS = ("recall-decisions", "capture-decision")
+SHARED = re.compile(r"<!-- shared:(\w+) -->\n(.*?)<!-- /shared:\1 -->", re.S)
+AGENT_NAMES = ("claude", "codex", "chatgpt", "openai", "anthropic", "gpt", "gemini", "copilot", "cursor", "opus",
+               "sonnet", "haiku")
+
+
+def skill_text(name: str) -> str:
+    """The text of one skill's SKILL.md."""
+    return (PLUGIN_ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def front_matter(text: str) -> dict[str, str]:
+    """The `key: value` lines between the opening `---` lines."""
+    match = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if match is None:
+        return {}
+    pairs = (line.split(":", 1) for line in match.group(1).splitlines() if ":" in line)
+    return {key.strip(): value.strip() for key, value in pairs}
+
+
+def shared_blocks(text: str) -> dict[str, str]:
+    """{block name: content} of the shared blocks in a skill."""
+    return dict(SHARED.findall(text))
+
+
+def agent_words(text: str) -> list[str]:
+    """The names of specific agent products or models that appear as words in the text."""
+    words = set(re.findall(r"[a-z0-9]+", text.lower()))
+    return [name for name in AGENT_NAMES if name in words]
+
+
+class SkillFileTests(unittest.TestCase):
+    def test_exactly_the_two_skills_ship_in_the_plugin(self):
+        found = sorted(p.name for p in (PLUGIN_ROOT / "skills").iterdir() if p.is_dir())
+        self.assertEqual(found, sorted(SKILLS))
+        self.assertFalse((REPO_ROOT / "skills").exists())
+
+    def test_front_matter_names_the_folder_and_describes_when_to_load(self):
+        for name in SKILLS:
+            meta = front_matter(skill_text(name))
+            self.assertEqual(meta.get("name"), name)
+            self.assertGreater(len(meta.get("description", "")), 80, name)
+
+    def test_preflight_is_the_same_in_every_skill(self):
+        blocks = [shared_blocks(skill_text(name)).get("preflight") for name in SKILLS]
+        self.assertIsNotNone(blocks[0])
+        self.assertTrue(all(b == blocks[0] for b in blocks), "the shared:preflight blocks differ: " + ", ".join(SKILLS))
+
+    def test_preflight_covers_every_setup_answer(self):
+        block = shared_blocks(skill_text(SKILLS[0]))["preflight"]
+        for word in ("dmem status --setup", "`ok`", "`not-initialized`", "`store-error`", "dmem init", "uv run --project"):
+            self.assertIn(word, block)
+
+    def test_no_agent_product_is_named(self):
+        for name in SKILLS:
+            self.assertEqual(agent_words(skill_text(name)), [], name)
+
+    def test_a_named_agent_is_caught(self):
+        self.assertEqual(agent_words("Ask Codex to run it"), ["codex"])
+        self.assertEqual(agent_words("encodex claudette"), [])
+
+    def test_lines_for_the_user_name_no_command_or_file(self):
+        for name in SKILLS:
+            for line in skill_text(name).splitlines():
+                if line.lstrip().startswith(">"):
+                    self.assertNotRegex(line, r"`|dmem |\.json|\.md|/", f"{name}: {line.strip()}")
+
+
+class SkillRuleTests(unittest.TestCase):
+    def test_recall_scans_then_reads_in_full(self):
+        text = skill_text("recall-decisions")
+        self.assertIn("--format text", text)
+        self.assertRegex(text, r"`dmem show D-\w+ D-\w+`")
+        self.assertIn("direction_of_use", text)
+
+    def test_capture_gives_the_three_answers_and_their_actions(self):
+        text = skill_text("capture-decision")
+        for answer, action in (("Change of mind", "supersedes"), ("Different situation", "context"), ("Slip", "do not record")):
+            self.assertRegex(text, rf"\*\*{answer}:\*\*[^\n]*{action}")
+        self.assertRegex(text, r"same answer:\*\* record with a `reaffirms` link to it, without asking")
+
+    def test_capture_rules_for_who_decided(self):
+        text = skill_text("capture-decision")
+        self.assertIn("picking your recommended option", text)
+        self.assertIn("`decided_by: agent/<model>` with `approved_by: user`", text)
+        self.assertIn("`decided_by: user`", text)
+
+    def test_capture_title_rule_and_topics(self):
+        text = skill_text("capture-decision")
+        self.assertIn("Title: the choice and what it solves", text)
+        self.assertIn("| Weak (only the choice) | Strong (the choice and what it solves) |", text)
+        self.assertIn("run `dmem topics` first", text)

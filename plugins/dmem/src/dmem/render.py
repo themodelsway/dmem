@@ -151,6 +151,7 @@ def text(response: dict[str, Any]) -> str:
         where = first.get("context") or first["project"]
         out.insert(len(out) - len(items), f"first appeared in {where} ({first['project']})")
         out += card_lines(first["item"])
+    out += [f"{t['topic']} ({t['count']})" for t in response.get("topics") or []]
     for name, section in (response.get("sections") or {}).items():
         if section:
             out.append(f"{name.replace('_', ' ')}:")
@@ -160,7 +161,7 @@ def text(response: dict[str, Any]) -> str:
     if response.get("note"):
         out.append(response["note"])
     if not out:
-        out.append("No decisions found.")
+        out.append("No topics yet." if response["kind"] == "topics" else "No decisions found.")
     return "\n".join(out) + "\n"
 
 

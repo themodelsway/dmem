@@ -1,0 +1,98 @@
+---
+name: capture-decision
+description: Record a decision in this project's decision memory once a choice is settled. Use when the user states a rule ("always…", "never…", "use X, not Y"), when the user picks or approves an option you proposed, when a design, plan or tooling decision is agreed, or when you yourself settle something lasting (a library, a project layout, a convention) even if the user left the choice to you. Not for one-off implementation details.
+---
+
+# Capture a decision
+
+Record the decision once the choice is settled, not while it is still open. One decision per record.
+
+<!-- shared:preflight -->
+## Running dmem
+
+- The plugin folder is the folder two levels above this skill's folder (the one holding `pyproject.toml`).
+- Run every command from the project folder as `uv run --project <plugin folder> dmem ...`. If the plugin folder
+  is unknown and a `dmem` command is on the path, run `dmem ...` directly.
+- First run `dmem status --setup`. It prints one word:
+  - `ok`: go on.
+  - `not-initialized`: run `dmem init`, then tell the user in one line:
+    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+  - `store-error`: stop using the memory for this session and tell the user:
+    > The decision memory could not be opened. Run its status check when convenient.
+- If `uv` is missing, stop and tell the user:
+  > The decision memory needs the uv tool, which is not installed.
+- Output is JSON. Never print the user's home folder in full.
+<!-- /shared:preflight -->
+
+## When to record
+
+- **The user states a rule or a choice on their own:** `decided_by: user`.
+- **You proposed and the user approved**, by picking your recommended option, saying yes, or approving a plan:
+  `decided_by: agent/<model>` with `approved_by: user`.
+- **You chose alone, without raising it:** `decided_by: agent/<model>`, and only when the choice sets a lasting
+  pattern (a library, a layout, a convention). Skip one-off implementation details.
+
+`<model>` is the short lowercase name of the model you run as (letters, digits, dots and hyphens), or plain `agent`
+if you do not know it.
+
+## Before recording: look for an earlier decision
+
+1. Scan with `dmem recall --query "<words of the problem>" --format text`, and with `--topic` when one fits.
+2. Read any candidate in full with `dmem show <ids>`; its context tells you whether it is the same situation.
+3. Then:
+   - **Nothing on the same problem:** record.
+   - **Same problem, same answer:** record with a `reaffirms` link to it, without asking. If nothing new was
+     said, skip the record.
+   - **Same problem, different answer:** ask the user before recording, in plain words, for example:
+     > Earlier you chose option A for this, because option B needs a server nobody runs. Now we're choosing
+     > option B. Is this a change of mind, a different situation, or a slip?
+     - **Change of mind:** record with a `supersedes` link; the earlier one becomes superseded.
+     - **Different situation:** record, and say in `context` what differs from the earlier one.
+     - **Slip:** do not record; keep the earlier choice.
+
+## Write the draft
+
+Fields and limits (characters): `title` 80, `problem` 160, `context` 500, `decision` 200, `why` 280,
+`consequences` 300, `rejected` at most 3 items of 80. Required: `title`, `problem`, `context`, `decision`, `why`,
+`decided_by`, and 1 to 6 `topics`.
+
+- **Title: the choice and what it solves**, so that the one-line scan alone shows whether it is relevant. Put the
+  choice first, then the reason or the problem after a colon. No "Decision to…".
+
+  | Weak (only the choice) | Strong (the choice and what it solves) |
+  |---|---|
+  | Use option A | Option A for sync: each node polls once a minute, no push server |
+  | Add retries | Retry outbound calls 3 times with backoff: the remote service drops a few calls |
+  | Change the cache | Cache results for 5 minutes: repeated lookups were the slowest step |
+  | Linter switch | One linter for style and imports: two tools disagreed on every change |
+
+- **problem:** the question, phrased neutrally ("How should records sync between nodes?").
+- **context:** the situation, so a newcomer understands the decision without other sources.
+- **scope:** `tech` for a technology, architecture, tooling or engineering-practice choice that other projects may
+  learn from; `project` for a business, product, domain or use-case decision. When unsure, use `project`.
+- **topics:** run `dmem topics` first and reuse an existing key; add a new key only when none fits. Keys are
+  lowercase words joined by `-`, nested with `/` (`area-a/item-a`).
+- **rejected:** the alternatives considered, briefly.
+- Never put secrets, credentials, personal data or pasted transcript text in any field.
+
+Example draft:
+
+```json
+{"title": "Option A for sync: each node polls once a minute, no push server",
+ "problem": "How should records sync between nodes?",
+ "context": "Nodes keep copies of the same records and drift apart when offline. Nobody runs a central server.",
+ "decision": "Use option A: each node polls the others once a minute.",
+ "why": "Option B needs a push server nobody runs; a minute of delay is acceptable here.",
+ "rejected": ["Option B: push from a central server"],
+ "decided_by": "agent", "approved_by": "user", "scope": "tech", "topics": ["area-a/item-a"]}
+```
+
+Links go in the draft as `"links": [{"kind": "supersedes", "to": "D-7F3K"}]` (or `reaffirms`, `depends_on`).
+
+## Record and report
+
+Pipe the JSON to `dmem record -`. If it is refused, fix what the message names (usually a length) and try again.
+Then tell the user in one line, with the id from the output:
+> Noted as D-7F3K: option A for sync. Say if you'd rather not keep it.
+
+If the user says to drop it, run `dmem retract D-7F3K`.

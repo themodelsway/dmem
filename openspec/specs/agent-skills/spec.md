@@ -1,0 +1,87 @@
+# agent-skills Specification
+
+## Purpose
+
+Let the coding agent use the decision memory without being asked: look up earlier decisions before it proposes or settles a choice, and record a decision once a choice is settled, with honest deciders, a title that carries its meaning in a one-line scan, and a question to the user only when an earlier decision on the same problem is in the way.
+
+## Requirements
+
+### Requirement: Two skills in the plugin
+The plugin SHALL ship two skills, `recall-decisions` and `capture-decision`, each as `skills/<name>/SKILL.md` with front matter holding `name` (equal to the folder name) and `description`. The `description` SHALL name the situations in which the skill loads.
+
+#### Scenario: Skill files present
+- **WHEN** the plugin folder is read
+- **THEN** both `SKILL.md` files exist, and each has a `name` equal to its folder and a non-empty `description`
+
+### Requirement: Shared preflight
+Both skills SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder and how to run `dmem` from the project folder. It SHALL also say to check `dmem status --setup` first and what to do for each answer: continue on `ok`, run `dmem init` and say so on `not-initialized`, and tell the user and stop on `store-error` or when uv is missing.
+
+#### Scenario: Copies drift
+- **WHEN** the preflight block in one skill differs from the other
+- **THEN** the test suite fails and names both files
+
+### Requirement: Recall before deciding
+`recall-decisions` SHALL tell the agent to do four things:
+- look up earlier decisions before it proposes or settles a choice in a project, and when the user asks what was decided or why;
+- query with two or three short queries and a topic where one fits, and merge the results by id;
+- cite decision ids, and treat earlier decisions as defaults to follow or to depart from on purpose;
+- follow the direction of use given with items from other projects.
+
+#### Scenario: Recall commands are real
+- **WHEN** the skill text contains a `dmem` command
+- **THEN** it names a real subcommand and only options of that subcommand
+
+### Requirement: Scan, then read in full
+`recall-decisions` SHALL tell the agent to scan with `dmem recall --format text`, one line per decision, and then read only the few relevant decisions in full with one `dmem show` call naming their ids.
+
+#### Scenario: Two-pass look-up
+- **WHEN** the skill text is read
+- **THEN** it shows a `dmem recall --format text` scan followed by a `dmem show` with several ids
+
+### Requirement: Capture a settled decision
+`capture-decision` SHALL tell the agent to record a decision when a choice is settled: when the user states a rule, picks an option the agent proposed, or agrees a design or plan decision. The agent SHALL keep the draft within the field limits, choose `tech` or `project` scope, and reuse topic keys listed by `dmem topics`. After recording, it SHALL tell the user in one line what was recorded, with its id.
+
+#### Scenario: Topic reuse
+- **WHEN** the skill text is read
+- **THEN** it tells the agent to run `dmem topics` before choosing topic keys
+
+### Requirement: Meaningful title
+`capture-decision` SHALL tell the agent to write a title that names the choice and what it solves or why, so that the one-line scan alone tells a reader whether the decision is relevant. The skill SHALL give one weak and one strong example.
+
+#### Scenario: Title rule present
+- **WHEN** the skill text is read
+- **THEN** it states the title rule and shows a weak title (only the choice) next to a strong one (the choice and what it solves)
+
+### Requirement: Who decided
+`capture-decision` SHALL set `decided_by` by three rules:
+- `user` when the user decided on their own initiative;
+- `agent/<model>` with `approved_by: user` when the user approved the agent's proposal;
+- `agent/<model>` alone only for a choice the agent made by itself that sets a lasting pattern.
+
+#### Scenario: Recommended option picked
+- **WHEN** the skill text is read
+- **THEN** it says that picking the agent's recommended option is `decided_by: agent/<model>` with `approved_by: user`
+
+### Requirement: Earlier decision on the same problem
+Before recording, `capture-decision` SHALL tell the agent to look for an earlier accepted decision on the same problem and read it in full with `dmem show`, which includes its context. When one answers it differently, the agent SHALL ask the user whether this is a change of mind, a different situation, or a slip, and then act on the answer:
+- **change of mind:** record with a `supersedes` link;
+- **different situation:** record with the difference stated in `context`;
+- **slip:** don't record.
+
+#### Scenario: Earlier decision in the way
+- **WHEN** the skill text is read
+- **THEN** it gives the three answers and the action for each
+
+### Requirement: Earlier decision with the same answer
+When an earlier accepted decision answers the same problem the same way, `capture-decision` SHALL tell the agent to record with a `reaffirms` link without asking the user.
+
+#### Scenario: Same answer again
+- **WHEN** the skill text is read
+- **THEN** it says to record with `reaffirms` and not to ask
+
+### Requirement: Skill text rules
+Skill text that the user reads SHALL be plain English in `>` lines with no commands or file names. No skill SHALL name a specific agent product or model.
+
+#### Scenario: Agent named
+- **WHEN** a skill contains the name of a specific agent product
+- **THEN** the test suite fails and names the skill and the word

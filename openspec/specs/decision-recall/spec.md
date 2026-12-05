@@ -145,3 +145,29 @@ Listings SHALL return at most `--budget N` items (default 10) and accept `--page
 #### Scenario: ADR files for this project
 - **WHEN** `dmem export --format adr -o docs/adr` is run inside a project
 - **THEN** one Markdown file per decision of that project is written, with title, status, context, decision, consequences and considered options, and with supersedes links between the files
+
+### Requirement: Show several decisions
+`dmem show` SHALL accept one or more ids and return the card of each, in the order given. When any id is unknown or ambiguous, it SHALL return nothing, report each bad id on its own line, and exit 1. `--history` SHALL apply to every id.
+
+#### Scenario: Two ids
+- **WHEN** `dmem show 7F3K 9Q2M` is run and both exist
+- **THEN** both cards are returned, 7F3K first
+
+#### Scenario: One unknown id
+- **WHEN** `dmem show 7F3K ZZZZ` is run and ZZZZ does not exist
+- **THEN** no card is returned, stderr names ZZZZ, and the exit status is 1
+
+### Requirement: Topic list
+`dmem topics [--prefix P]` SHALL list the topic keys of the decisions the current project can see: its own and the shared tech decisions in the commons. Each key comes with the number of accepted decisions under it, sorted by key. `--prefix P` SHALL keep only keys equal to P or under it. It SHALL open only the current project's store, the commons and the registry.
+
+#### Scenario: Own and shared topics
+- **WHEN** this project has decisions under `area-a/item-a`, and another project shares a tech decision under `area-b`
+- **THEN** both keys are listed with their counts
+
+#### Scenario: Other project's private topic
+- **WHEN** another project has a `project`-scope decision under `area-c`
+- **THEN** `area-c` is not listed
+
+#### Scenario: Prefix
+- **WHEN** `dmem topics --prefix area-a` is run
+- **THEN** only `area-a` and keys under it are listed
