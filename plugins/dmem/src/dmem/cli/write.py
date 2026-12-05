@@ -1,4 +1,4 @@
-"""Subcommands that change decisions: record, edit, deprecate, retract and link (one event per decision change)."""
+"""Subcommands that change decisions: record, edit, deprecate, retract, link and confirm (one event per change)."""
 from __future__ import annotations
 
 import argparse
@@ -47,6 +47,14 @@ def cmd_link(args: argparse.Namespace) -> None:
     _respond(args, "link", [row["id"]], **extra)
 
 
+def cmd_confirm(args: argparse.Namespace) -> None:
+    """Mark unreviewed decisions (such as harvested ones) as reviewed."""
+    changed = [operations.confirm(shared.folder(args), id_text) for id_text in dict.fromkeys(args.ids)]
+    same = [row["id"] for row, did in changed if not did]
+    extra = {"note": f"Already confirmed: {', '.join(same)}."} if same else {}
+    _respond(args, "confirm", [row["id"] for row, _ in changed], **extra)
+
+
 def register(sub: Any) -> None:
     """Add the subcommands that change decisions."""
     p = sub.add_parser("record", help="store a decision (or a list) given as JSON")
@@ -73,7 +81,10 @@ def register(sub: Any) -> None:
     kinds.add_argument("--depends-on", dest="depends_on", metavar="OTHER", help="ID builds on OTHER")
     kinds.add_argument("--reaffirms", metavar="OTHER", help="ID confirms OTHER")
     p.set_defaults(fn=cmd_link)
-    for name in ("record", "edit", "deprecate", "retract", "link"):
+    p = sub.add_parser("confirm", help="mark unreviewed decisions (such as harvested ones) as reviewed")
+    p.add_argument("ids", nargs="+", metavar="ID")
+    p.set_defaults(fn=cmd_confirm)
+    for name in ("record", "edit", "deprecate", "retract", "link", "confirm"):
         parser = sub.choices[name]
         shared.add_cwd(parser)
         shared.add_format(parser)

@@ -45,7 +45,7 @@ def next_page(args: argparse.Namespace) -> str:
         value = getattr(args, name)
         if value:
             parts += [flag, value if isinstance(value, str) else str(value)]
-    for name, flag, default in (("status", "--status", "accepted"), ("budget", "--budget", 10),
+    for name, flag, default in (("status", "--status", "accepted"), ("review", "--review", None), ("budget", "--budget", 10),
                                 ("format", "--format", "json"), ("cwd", "--cwd", ".")):
         if getattr(args, name) != default:
             parts += [flag, str(getattr(args, name))]
@@ -57,7 +57,7 @@ def cmd_recall(args: argparse.Namespace) -> None:
     """Ranked decisions by project, topic, problem, text, time or status."""
     filters = search.Filters(query=args.query, problem=args.problem, topic=args.topic,
                              since=period(args.since, "--since"), until=period(args.until, "--until"),
-                             as_of=period(args.as_of, "--as-of"), status=args.status)
+                             as_of=period(args.as_of, "--as-of"), status=args.status, review=args.review)
     with queries.reading(shared.folder(args)) as view:
         rows = queries.recall_rows(view, filters, args.project)
         start = (args.page - 1) * args.budget
@@ -188,6 +188,7 @@ def register(sub: Any) -> None:
     for flag, name in (("--since", "since"), ("--until", "until"), ("--as-of", "as_of")):
         p.add_argument(flag, dest=name, metavar="DATE", help="a date or year-month")
     p.add_argument("--status", choices=STATUSES, default="accepted")
+    p.add_argument("--review", choices=("confirmed", "unreviewed"), help="only decisions in this review state")
     p.add_argument("--budget", type=common.positive_int, default=10, metavar="N", help="items per page (default 10)")
     p.add_argument("--page", type=common.positive_int, default=1, metavar="N")
     p.set_defaults(fn=cmd_recall)

@@ -233,3 +233,45 @@ class LinkTests(CliCase):
         code, _, err = self.dmem("link", first["short"], "--cwd", self.a)
         self.assertEqual(code, 2)
         self.assertIn("one of the arguments", err)
+
+
+class ConfirmTests(CliCase):
+    def unreviewed(self, folder, **changes):
+        (stored,) = operations.record(folder, sample_draft(**changes), review="unreviewed")
+        return stored["id"]
+
+    def test_confirm_a_harvested_decision(self):
+        decision_id = self.unreviewed(self.a)
+        code, out, _ = self.dmem("recall", "--cwd", self.a, "--format", "text")
+        self.assertIn("(unreviewed)", out)
+        item = self.json_of("confirm", decision_id, "--cwd", self.a)["items"][0]
+        self.assertEqual(item["review"], "confirmed")
+        history = self.json_of("show", decision_id, "--history", "--cwd", self.a)["items"][0]["history"]
+        self.assertEqual(history[-1]["kind"], "confirmed")
+        code, out, _ = self.dmem("recall", "--cwd", self.a, "--format", "text")
+        self.assertNotIn("unreviewed", out)
+        del code
+
+    def test_confirming_again_changes_nothing(self):
+        decision_id = self.unreviewed(self.a)
+        self.json_of("confirm", decision_id, "--cwd", self.a)
+        out = self.json_of("confirm", decision_id, "--cwd", self.a)
+        self.assertIn("Already confirmed", out["note"])
+        history = self.json_of("show", decision_id, "--history", "--cwd", self.a)["items"][0]["history"]
+        self.assertEqual([h["kind"] for h in history].count("confirmed"), 1)
+
+    def test_confirm_reaches_the_commons_and_survives_rebuild(self):
+        decision_id = self.unreviewed(self.a)
+        self.json_of("confirm", decision_id, "--cwd", self.a)
+        self.assertEqual(self.json_of("recall", "--cwd", self.b, "--topic", "area-a")["items"][0]["review"], "confirmed")
+        self.assertEqual(self.dmem("rebuild", "--all")[0], 0)
+        self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["review"], "confirmed")
+
+    def test_review_filter(self):
+        for n in range(2):
+            self.unreviewed(self.a, title=f"Harvested {n}")
+        for n in range(3):
+            self.record(self.a, title=f"Captured {n}")
+        out = self.json_of("recall", "--cwd", self.a, "--review", "unreviewed")
+        self.assertEqual(sorted(i["title"] for i in out["items"]), ["Harvested 0", "Harvested 1"])
+        self.assertEqual(len(self.json_of("recall", "--cwd", self.a, "--review", "confirmed")["items"]), 3)

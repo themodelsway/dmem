@@ -92,3 +92,10 @@ A close candidate SHALL be one with `same_problem` or a score of 0.5 or more.
 #### Scenario: Threshold stated
 - **WHEN** the skill text is read
 - **THEN** it names `same_problem` and the 0.5 score as the reasons to read a candidate in full
+
+### Requirement: Harvest skill ships
+The plugin SHALL also ship `skills/harvest-decisions/SKILL.md`, with the same front matter rules and the same shared preflight block as the other skills.
+
+#### Scenario: Three skills
+- **WHEN** the plugin's skills folder is read
+- **THEN** it holds `recall-decisions`, `capture-decision` and `harvest-decisions`, each with an identical preflight block

@@ -1,0 +1,75 @@
+---
+name: harvest-decisions
+description: Import the decisions already made in this project from its history (agent transcripts and sessions, agent memory, the agent instruction files, OpenSpec design notes) into the decision memory as unreviewed records. Use on first use of the decision memory in a project, when the session brief or the user mentions a harvest, or when the user asks to import or catch up past decisions.
+---
+
+# Harvest decisions
+
+Code finds the likely moments in the project's history and cuts them into short, redacted windows. You decide
+which windows hold a lasting decision and write the records. Everything stays on this computer.
+
+<!-- shared:preflight -->
+## Running dmem
+
+- The plugin folder is the folder two levels above this skill's folder (the one holding `pyproject.toml`).
+- Run every command from the project folder as `uv run --project <plugin folder> dmem ...`. If the plugin folder
+  is unknown and a `dmem` command is on the path, run `dmem ...` directly.
+- First run `dmem status --setup`. It prints one word:
+  - `ok`: go on.
+  - `not-initialized`: run `dmem init`, then tell the user in one line:
+    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+  - `store-error`: stop using the memory for this session and tell the user:
+    > The decision memory could not be opened. Run its status check when convenient.
+- If `uv` is missing, stop and tell the user:
+  > The decision memory needs the uv tool, which is not installed.
+- Output is JSON. Never print the user's home folder in full.
+<!-- /shared:preflight -->
+
+## 1. Estimate first
+
+Run `dmem harvest scan`. It counts windows and characters per source, without any text. Tell the user in one line,
+for example:
+> There are 34 moments in this project's history that may hold decisions. I'll read them and note the ones that do.
+
+If there are more than 50 windows, ask before going on:
+> There are 180 moments in this project's history that may hold decisions; reading them all takes a while. Go ahead?
+
+## 2. Read windows in batches
+
+Run `dmem harvest windows --limit 10`. Each window has an `id`, a `signal`, a time (`at`, `precision`), a `source`
+and `text` (at most 1,500 characters, secrets already redacted). For each window decide whether it holds a
+**lasting** decision: a choice of technology, design, convention or rule that should guide later work. Most windows
+do not; skip one-off fixes, questions about wording, and anything still open.
+
+For each decision, write a draft as in the capture-decision skill (same fields, limits, title rule and scope rule),
+plus:
+- `source`: the window's `source`, unchanged (it lets the memory drop repeats).
+- `decided_at`: the window's `at`; set `precision` to the window's `precision`.
+- `decided_by` from the signal:
+  - `rule`: `user` (the user stated it).
+  - `ask-answer`, `plan-approval`, `approval`: `agent/<model>` with `approved_by: user`, unless the user picked
+    an option the agent did not offer (then `user`).
+  - `memory`, `instruction`, `design`: judge from the text; when unsure, `user`.
+- Never copy secrets, personal data or long quotes into a field; write the decision in your own words.
+
+## 3. Ingest each batch
+
+Pipe `{"windows": [every window id you read in this batch], "drafts": [the drafts]}` to `dmem harvest ingest -`.
+List every window id you read, including those with no decision, so they are not handed out again. Drafts are
+stored as unreviewed; a draft whose source is already recorded is skipped and listed under `repeats`. If ingest
+refuses a draft, fix what the message names and send the batch again.
+
+Repeat steps 2 and 3 until `remaining` is 0.
+
+## 4. Review with the user
+
+Ask only about what needs the user:
+- **Conflicts:** run `dmem check -` for drafts that touch the same problem as an existing decision, and ask the
+  change-of-mind question from the capture-decision skill.
+- **Unclear extractions:** windows where you were unsure it was a decision.
+- **The first 10 decisions of a project that had none:** list them as one-liners
+  (`dmem recall --review unreviewed --format text`) and ask which to keep.
+
+Then mark what the user keeps with `dmem confirm D-7F3K D-9Q2M`, and retract what they reject with
+`dmem retract D-4HXA`. The rest stay unreviewed but usable. Finish with one line:
+> I noted 12 earlier decisions from this project's history; 3 are confirmed and the rest are marked for review.

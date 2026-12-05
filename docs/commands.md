@@ -28,6 +28,9 @@ arguments give status 2.
   which becomes superseded. `--depends-on OTHER` and `--reaffirms OTHER` add the other kinds. Linking again changes
   nothing. Links are better given in `links` when recording; this is for connections noticed later.
 
+- `dmem confirm 7F3K 9Q2M` marks unreviewed decisions (such as harvested ones) as reviewed; the history keeps the
+  confirmation. A wrong decision is retracted instead.
+
 Ids can be shortened to any unique ending of four or more characters (`7F3K` for `D-01JF…7F3K`).
 
 ## Finding
@@ -37,6 +40,7 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   `--query TEXT`, `--problem TEXT`, `--status accepted|superseded|deprecated|retracted|any`, `--project P`.
   Filters combine. With `--query` or `--problem`, the 200 best text matches in each store are taken from the
   decisions that pass every other filter.
+- `dmem recall --review unreviewed` lists the decisions still to review (also `--review confirmed`).
 - `dmem recall --as-of 2026-03-15` shows the decisions that were in effect on that date.
 - `dmem recall --topic area-a/item-a --page 2` shows the next page; `--budget 20` changes the page size.
 - `dmem show 7F3K --history` shows one decision with every field and every change to it. `dmem show 7F3K 9Q2M`
@@ -76,6 +80,26 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   backup is put back. If a restore is stopped partway, restore the safety backup to get the previous state.
 - `dmem rebuild` rebuilds this project's derived tables from its events; `dmem rebuild --all` rebuilds every project
   and the shared store.
+
+## Harvesting history
+
+Harvest turns the decisions already made in a project into unreviewed records. Code finds the likely moments and
+cuts them into windows; the agent (with the `harvest-decisions` skill) decides which hold a decision and writes them.
+
+- `dmem harvest scan` counts, per source, the files, windows not yet handled, and characters, without any text.
+- `dmem harvest windows --limit 10` gives the next windows, oldest first, each with an `id`, a `signal` (`ask-answer`,
+  `plan-approval`, `rule`, `approval`, `memory`, `instruction`, `design`), its time, a source pointer and at most
+  1,500 characters of redacted text (keys, tokens, passwords, email addresses and long hex strings are replaced,
+  and the home folder is shown as `~`).
+- `dmem harvest ingest -` takes `{"windows": [ids read], "drafts": [decision drafts]}`: it records the drafts as
+  unreviewed (all or nothing), skips a draft whose `source.hash` is already recorded (listed under `repeats`), and
+  marks the windows done so they are not handed out again.
+- Sources, only those of the current project: Claude Code transcripts (under `CLAUDE_CONFIG_DIR`, default
+  `~/.claude`) and Codex sessions (under `CODEX_HOME`, default `~/.codex`) whose working folder is inside the
+  project, the sessions queued by the hooks, the project's agent memory files, its `CLAUDE.md`, `CLAUDE.local.md`
+  and `AGENTS.md` (by section), and its OpenSpec `design.md` files (by `###` heading).
+- `harvest/state.json` in the data home remembers the windows handled and the files with nothing left, so a later
+  run reads only what is new. Window text is never stored.
 
 ## Hooks and caches
 

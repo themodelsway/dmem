@@ -11,6 +11,9 @@ and brings the relevant ones back when similar work comes up. This folder is the
 - `skills/capture-decision`: the agent records a decision once a choice is settled (a rule you state, an option you
   approve, an agreed plan), and tells you in one line with its id. It asks first only when an earlier decision on
   the same problem answered it differently.
+- `skills/harvest-decisions`: imports the decisions already made in the project from agent transcripts, agent
+  memory, instruction files and OpenSpec designs, as unreviewed records, and asks you only about conflicts and
+  unclear ones.
 - `hooks/`: at session start, a short brief of this project's decisions; on each prompt, a one-line pointer when
   it names a decided topic; at session end, the session is queued for a later harvest. The hook script uses only
   the standard library, reads cache files that `dmem` keeps up to date, and prints nothing when there is nothing

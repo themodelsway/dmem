@@ -171,3 +171,10 @@ Listings SHALL return at most `--budget N` items (default 10) and accept `--page
 #### Scenario: Prefix
 - **WHEN** `dmem topics --prefix area-a` is run
 - **THEN** only `area-a` and keys under it are listed
+
+### Requirement: Review filter
+`dmem recall --review confirmed|unreviewed` SHALL keep only decisions in that review state. It combines with every other filter.
+
+#### Scenario: Still to review
+- **WHEN** a project has 2 unreviewed and 3 confirmed decisions
+- **THEN** `dmem recall --review unreviewed` lists exactly the 2

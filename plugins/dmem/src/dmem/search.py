@@ -99,6 +99,7 @@ class Filters:
     until: tuple[str, str] | None = None
     as_of: tuple[str, str] | None = None
     status: str = "accepted"
+    review: str | None = None
     project_id: str | None = None
     exclude_projects: tuple[str, ...] = ()
 
@@ -113,6 +114,9 @@ def _where(kind: str, f: Filters, conn: sqlite3.Connection) -> tuple[list[str], 
     elif f.status != "any":
         clauses.append("t.status = ?")
         params.append(f.status)
+    if f.review:
+        clauses.append("t.review = ?")
+        params.append(f.review)
     if f.since:
         clauses.append("t.decided_end > ?")
         params.append(f.since[0])

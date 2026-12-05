@@ -135,9 +135,14 @@ def _retracted(conn: sqlite3.Connection, event: Event) -> None:
     _history(conn, event["data"]["id"], event, {"kind": "retracted"})
 
 
+def _confirmed(conn: sqlite3.Connection, event: Event) -> None:
+    conn.execute("UPDATE decisions SET review = 'confirmed' WHERE id = ?", (event["data"]["id"],))
+    _history(conn, event["data"]["id"], event, {"kind": "confirmed"})
+
+
 HANDLERS: Final[dict[str, Callable[[sqlite3.Connection, Event], None]]] = {
     "decision.recorded": _recorded, "decision.edited": _edited, "decision.deprecated": _deprecated,
-    "decision.retracted": _retracted, "decision.linked": _linked,
+    "decision.retracted": _retracted, "decision.linked": _linked, "decision.confirmed": _confirmed,
 }
 
 

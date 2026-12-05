@@ -201,7 +201,7 @@ def _check_link(conn: Any, wanted: model.Link) -> dict[str, str]:
     return {"kind": wanted["kind"], "to": target}
 
 
-def recorded_data(conn: Any, draft: model.Draft, identity: Identity) -> dict[str, Any]:
+def recorded_data(conn: Any, draft: model.Draft, identity: Identity, review: str = "confirmed") -> dict[str, Any]:
     """The `decision.recorded` event data for a draft, every id resolved against the committed state."""
     decision_id = ids.new_id("D")
     thread = projects.thread_name(identity, draft["thread"])
@@ -209,7 +209,7 @@ def recorded_data(conn: Any, draft: model.Draft, identity: Identity) -> dict[str
     decision = {k: draft[k] for k in ("title", "decision", "why", "context", "consequences", "rejected", "scope",
                                       "decided_by", "approved_by")}
     return {
-        "decision": {**decision, "id": decision_id, "review": "confirmed", "when": draft["when"]},
+        "decision": {**decision, "id": decision_id, "review": review, "when": draft["when"]},
         "problem": _problem(conn, draft),
         "context": {"id": project_store.find_context(conn, thread) or ids.new_id("C"), "name": thread},
         "topics": draft["topics"], "actors": _actors(draft), "source": source,
@@ -217,8 +217,10 @@ def recorded_data(conn: Any, draft: model.Draft, identity: Identity) -> dict[str
     }
 
 
-def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git) -> list[dict[str, str]]:
+def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git, review: str = "confirmed") -> list[dict[str, str]]:
     """Validate and store one draft or a list of drafts (all or nothing); return [{id, title}] in order.
+
+    Harvested drafts are stored with `review="unreviewed"`; everything else is confirmed.
 
     Raises:
         ToolError: any draft is invalid (every problem is listed), or a link target is not usable.
@@ -233,7 +235,7 @@ def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git) -> list[dict[
         assert identity is not None
         with session.own.transaction(write=True) as conn:
             for draft in drafts:
-                data = recorded_data(conn, draft, identity)
+                data = recorded_data(conn, draft, identity, review)
                 stored.append(events.append(conn, "decision.recorded", data["decision"]["id"], data, apply))
         _project_changes(session)
     return [{"id": e["data"]["decision"]["id"], "title": e["data"]["decision"]["title"],
@@ -318,6 +320,17 @@ def deprecate(place: Place, id_text: str, note: str | None, at: str | None,
             raise ToolError(f"{row['id']} is {row['status']}; only an accepted decision can be deprecated.")
         return {"id": row["id"], "until": until, "note": clean_note}
     return _change(place, id_text, "decision.deprecated", build, git, version)[0]
+
+
+def confirm(place: Place, id_text: str, git: GitRunner = projects.run_git) -> tuple[dict[str, Any], bool]:
+    """Mark an unreviewed decision as reviewed; (the decision, whether it changed).
+
+    Raises:
+        ToolError: the decision is not in this project.
+    """
+    def build(_conn: Any, row: dict[str, Any]) -> dict[str, Any] | None:
+        return None if row["review"] == "confirmed" else {"id": row["id"]}
+    return _change(place, id_text, "decision.confirmed", build, git)
 
 
 def retract(place: Place, id_text: str, git: GitRunner = projects.run_git,

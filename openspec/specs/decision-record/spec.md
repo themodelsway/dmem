@@ -176,3 +176,10 @@ A draft MAY carry `links` of kind `supersedes`, `depends_on` or `reaffirms`, eac
 #### Scenario: Retracted decision hidden
 - **WHEN** a decision is retracted
 - **THEN** `dmem recall` no longer lists it, and `dmem recall --status any` does
+
+### Requirement: Confirm reviewed decisions
+`dmem confirm ID…` SHALL set `review` to `confirmed` for each unreviewed decision of this project, through a `decision.confirmed` event that adds a history line. A decision already confirmed SHALL be left as it is, and the command reports that.
+
+#### Scenario: Confirm a harvested decision
+- **WHEN** an unreviewed decision is confirmed
+- **THEN** its `review` is `confirmed`, its history lists the confirmation, and listings drop the unreviewed marker

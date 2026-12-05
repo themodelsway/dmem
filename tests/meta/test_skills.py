@@ -4,7 +4,7 @@ import unittest
 
 from tests.support import PLUGIN_ROOT, REPO_ROOT
 
-SKILLS = ("recall-decisions", "capture-decision")
+SKILLS = ("recall-decisions", "capture-decision", "harvest-decisions")
 SHARED = re.compile(r"<!-- shared:(\w+) -->\n(.*?)<!-- /shared:\1 -->", re.S)
 AGENT_NAMES = ("claude", "codex", "chatgpt", "openai", "anthropic", "gpt", "gemini", "copilot", "cursor", "opus",
                "sonnet", "haiku")
@@ -95,6 +95,13 @@ class SkillRuleTests(unittest.TestCase):
         self.assertIn("picking your recommended option", text)
         self.assertIn("`decided_by: agent/<model>` with `approved_by: user`", text)
         self.assertIn("`decided_by: user`", text)
+
+    def test_harvest_names_every_step(self):
+        text = skill_text("harvest-decisions")
+        for command in ("dmem harvest scan", "dmem harvest windows --limit 10", "dmem harvest ingest -", "dmem confirm",
+                        "dmem check -", "dmem recall --review unreviewed"):
+            self.assertIn(command, text)
+        self.assertIn("more than 50 windows", text)
 
     def test_capture_title_rule_and_topics(self):
         text = skill_text("capture-decision")
