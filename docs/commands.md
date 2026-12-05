@@ -41,6 +41,11 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem recall --topic area-a/item-a --page 2` shows the next page; `--budget 20` changes the page size.
 - `dmem show 7F3K --history` shows one decision with every field and every change to it. `dmem show 7F3K 9Q2M`
   shows several in the order given; if any id is unknown, nothing is shown and each bad id is named.
+- `dmem check -` takes a draft decision (the JSON `dmem record` takes; only one of `title`, `problem` or `decision`
+  is needed) and stores nothing. It lists the accepted decisions closest to it, best first (`--budget 5` by
+  default), each with a `match`: `score` from 0 to 1, `same_problem` (the same problem statement), `text` (word
+  match relative to the best), `topics` (topic overlap, parents counted at half weight) and `shared_topics`. It
+  gives evidence, not a verdict: the agent reads the close ones with `dmem show` before recording.
 - `dmem topics` lists the topic keys this project can see (its own and the shared tech ones), with the number of
   accepted decisions under each; `--prefix area-a` keeps only `area-a` and the topics below it. Reuse a listed key
   rather than inventing a near-duplicate.

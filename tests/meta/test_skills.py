@@ -85,6 +85,11 @@ class SkillRuleTests(unittest.TestCase):
             self.assertRegex(text, rf"\*\*{answer}:\*\*[^\n]*{action}")
         self.assertRegex(text, r"same answer:\*\* record with a `reaffirms` link to it, without asking")
 
+    def test_capture_checks_the_draft_and_reads_close_candidates(self):
+        text = skill_text("capture-decision")
+        self.assertIn("pipe it to `dmem check -`", text)
+        self.assertIn("`same_problem` is true, or `score` is 0.5 or more", text)
+
     def test_capture_rules_for_who_decided(self):
         text = skill_text("capture-decision")
         self.assertIn("picking your recommended option", text)

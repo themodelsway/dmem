@@ -63,14 +63,14 @@ Both skills SHALL carry the same preflight block, between `<!-- shared:preflight
 - **THEN** it says that picking the agent's recommended option is `decided_by: agent/<model>` with `approved_by: user`
 
 ### Requirement: Earlier decision on the same problem
-Before recording, `capture-decision` SHALL tell the agent to look for an earlier accepted decision on the same problem and read it in full with `dmem show`, which includes its context. When one answers it differently, the agent SHALL ask the user whether this is a change of mind, a different situation, or a slip, and then act on the answer:
+Before recording, `capture-decision` SHALL tell the agent to run `dmem check -` with the draft and read the close candidates in full with `dmem show`. When one answers the same problem differently, the agent SHALL ask the user whether this is a change of mind, a different situation, or a slip, and then act on the answer:
 - **change of mind:** record with a `supersedes` link;
 - **different situation:** record with the difference stated in `context`;
 - **slip:** don't record.
 
 #### Scenario: Earlier decision in the way
 - **WHEN** the skill text is read
-- **THEN** it gives the three answers and the action for each
+- **THEN** it runs `dmem check -`, and gives the three answers and the action for each
 
 ### Requirement: Earlier decision with the same answer
 When an earlier accepted decision answers the same problem the same way, `capture-decision` SHALL tell the agent to record with a `reaffirms` link without asking the user.
@@ -85,3 +85,10 @@ Skill text that the user reads SHALL be plain English in `>` lines with no comma
 #### Scenario: Agent named
 - **WHEN** a skill contains the name of a specific agent product
 - **THEN** the test suite fails and names the skill and the word
+
+### Requirement: Close candidates
+A close candidate SHALL be one with `same_problem` or a score of 0.5 or more.
+
+#### Scenario: Threshold stated
+- **WHEN** the skill text is read
+- **THEN** it names `same_problem` and the 0.5 score as the reasons to read a candidate in full

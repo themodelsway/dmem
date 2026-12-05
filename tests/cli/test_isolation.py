@@ -28,12 +28,12 @@ class FileAccessTests(CliCase):
                     ("trace", own["id"], "--cwd", self.b), ("trace", "--topic", "area-a", "--cwd", self.b), ("topics", "--cwd", self.b),
                     ("show", own["id"], self.ids[self.a]["id"], "--cwd", self.b),
                     ("export", "--format", "jsonl", "-o", self.home / "b.jsonl", "--cwd", self.b),
-                    ("record", "-", "--cwd", self.b)]
+                    ("check", "-", "--cwd", self.b), ("record", "-", "--cwd", self.b)]
         mine = None
         for argv in commands:
             with self.subTest(command=argv[0]):
                 stdin = json.dumps({"title": "x", "problem": "p?", "decision": "d", "why": "w", "context": "c", "decided_by": "user",
-                                    "topics": ["t"]}) if argv[0] == "record" else None
+                                    "topics": ["t"]}) if argv[0] in ("record", "check") else None
                 with opened_files() as seen:
                     code, _, err = self.dmem(*argv, stdin=stdin)
                 self.assertEqual(code, 0, err)

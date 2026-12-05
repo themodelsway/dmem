@@ -132,6 +132,22 @@ def rows_ranked(rows: list[dict[str, Any]], topic: str | None) -> list[dict[str,
     return ranking.rank(rows, topic, config.load()["ranking"], base.now())
 
 
+def candidate_rows(view: View, text: str | None, topic_keys: list[str]) -> list[dict[str, Any]]:
+    """Accepted rows this view can see that match `text` or sit under any of `topic_keys`, each once.
+
+    A row found by text keeps its text score; a row found only by topic has a text score of 0.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    searches = [search.Filters(query=text)] if text else []
+    searches += [search.Filters(topic=key) for key in topic_keys]
+    for filters in searches:
+        for row in _own_rows(view, filters) + _commons_rows(view, filters):
+            kept = found.get(row["id"])
+            if kept is None or row["text_score"] > kept["text_score"]:
+                found[row["id"]] = row
+    return list(found.values())
+
+
 # ---------------------------------------------------------------- show and trace
 
 def find(view: View, id_text: str) -> dict[str, Any]:

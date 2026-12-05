@@ -1,4 +1,4 @@
-"""Subcommands that read decisions: recall, show, trace, topics and export."""
+"""Subcommands that read decisions: recall, show, trace, topics, check and export."""
 from __future__ import annotations
 
 import argparse
@@ -86,6 +86,20 @@ def cmd_show(args: argparse.Namespace) -> None:
             raise ToolError("\n".join(problems))
         cards = [queries.card(view, row, args.history) for row in rows]
         shared.show(render.envelope("show", view.project, cards), args.format)
+
+
+def cmd_check(args: argparse.Namespace) -> None:
+    """The accepted decisions closest to a draft (stored nowhere), best first, each with its match."""
+    from dmem import checking  # pylint: disable=import-outside-toplevel
+    draft = checking.read_draft(common.read_json_arg(args.input))
+    with queries.reading(shared.folder(args)) as view:
+        rows = checking.ranked(draft, queries.candidate_rows(view, checking.draft_text(draft), draft["topics"]))
+        page = rows[:args.budget]
+        items = queries.to_items(view, page)
+        for item, row in zip(items, page, strict=True):
+            item["match"] = row["match"]
+        response = render.envelope("check", view.project, items)
+    shared.show(response, args.format)
 
 
 def cmd_topics(args: argparse.Namespace) -> None:
@@ -187,10 +201,14 @@ def register(sub: Any) -> None:
     p.add_argument("--depth", type=common.positive_int, default=5, metavar="N", help="chain steps (default 5)")
     p.add_argument("--budget", type=common.positive_int, default=10, metavar="N")
     p.set_defaults(fn=cmd_trace)
+    p = sub.add_parser("check", help="the earlier decisions closest to a draft decision (stores nothing)")
+    p.add_argument("input", metavar="FILE", help="a draft as JSON, or - for standard input")
+    p.add_argument("--budget", type=common.positive_int, default=5, metavar="N", help="at most N decisions (default 5)")
+    p.set_defaults(fn=cmd_check)
     p = sub.add_parser("topics", help="the topic keys this project can see, with counts")
     p.add_argument("--prefix", type=topic_key, metavar="P", help="only this topic and topics below it")
     p.set_defaults(fn=cmd_topics)
-    for name in ("recall", "show", "trace", "topics"):
+    for name in ("recall", "show", "trace", "topics", "check"):
         shared.add_cwd(sub.choices[name])
         shared.add_format(sub.choices[name])
     p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files")

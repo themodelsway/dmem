@@ -101,6 +101,16 @@ def line(item_: dict[str, Any]) -> str:
     return out
 
 
+def match_suffix(item_: dict[str, Any]) -> str:
+    """For a check result: its score and the reasons, after the listing line; empty for other listings."""
+    found = item_.get("match")
+    if not found:
+        return ""
+    reasons = ["same problem"] if found["same_problem"] else []
+    reasons += [f"topics {', '.join(found['shared_topics'])}"] if found["shared_topics"] else []
+    return f" — score {found['score']:.2f}" + (f" ({'; '.join(reasons)})" if reasons else "")
+
+
 def card_lines(item_: dict[str, Any]) -> list[str]:
     """A decision card for people: one labelled line per field that has a value."""
     head = f"{item_['short']}  {item_['title']}"
@@ -145,7 +155,7 @@ def text(response: dict[str, Any]) -> str:
         for one in items:
             out += card_lines(one)
     else:
-        out += [line(i) for i in items]
+        out += [line(i) + match_suffix(i) for i in items]
     first = response.get("first")
     if first:
         where = first.get("context") or first["project"]

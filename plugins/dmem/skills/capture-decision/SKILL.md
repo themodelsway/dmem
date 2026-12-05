@@ -37,13 +37,19 @@ if you do not know it.
 
 ## Before recording: look for an earlier decision
 
-1. Scan with `dmem recall --query "<words of the problem>" --format text`, and with `--topic` when one fits.
-2. Read any candidate in full with `dmem show <ids>`; its context tells you whether it is the same situation.
+1. Write the draft first (below), then pipe it to `dmem check -`. It stores nothing and lists the closest
+   accepted decisions, each with a `match`: `score` (0 to 1), `same_problem`, and the `shared_topics`. Run it on
+   its own and read its result before recording; never chain it with `dmem record -` in one command.
+2. Read every close candidate (`same_problem` is true, or `score` is 0.5 or more) in full with
+   `dmem show <ids>`; its context tells you whether it is the same situation. The score is evidence, not a verdict:
+   two decisions can share every word and still disagree.
 3. Then:
    - **Nothing on the same problem:** record.
    - **Same problem, same answer:** record with a `reaffirms` link to it, without asking. If nothing new was
      said, skip the record.
-   - **Same problem, different answer:** ask the user before recording, in plain words, for example:
+   - **Same problem, different answer, and the user's own words already say it replaces the earlier choice**
+     ("instead", "switch to", "from now on"): that is a change of mind; record with a `supersedes` link and say so.
+   - **Same problem, different answer, otherwise:** ask the user before recording, in plain words, for example:
      > Earlier you chose option A for this, because option B needs a server nobody runs. Now we're choosing
      > option B. Is this a change of mind, a different situation, or a slip?
      - **Change of mind:** record with a `supersedes` link; the earlier one becomes superseded.
