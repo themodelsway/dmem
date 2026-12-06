@@ -65,10 +65,11 @@ def match(draft: dict[str, Any], row: dict[str, Any], best_text: float) -> dict[
 
 
 def ranked(draft: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rows with their `match`, best first: score, then the current project, then the newer decision."""
+    """Rows with their `match`, best first: the same problem first (so a budget never drops one), then score, then
+    the current project, then the newer decision."""
     best = max((r["text_score"] for r in rows), default=0.0)
     for row in rows:
         row["match"] = match(draft, row, best)
     rows.sort(key=lambda r: r["decided_start"] + r["id"], reverse=True)
-    rows.sort(key=lambda r: (-r["match"]["score"], r["origin"] != render.THIS))
+    rows.sort(key=lambda r: (not r["match"]["same_problem"], -r["match"]["score"], r["origin"] != render.THIS))
     return rows

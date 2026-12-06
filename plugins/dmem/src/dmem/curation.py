@@ -1,8 +1,11 @@
 """Keeping the memory tidy (curation spec): prune decisions for good, link moved folders, merge topics.
 
-Prune is the one operation that removes events. It never edits the live log: it writes the kept events into a fresh
-store, adds a `store.pruned` event, rebuilds, and copies the result over the live store (design D1). A backup is
-taken first, and it still holds what was pruned.
+Prune is the one operation that removes events. A backup is taken first, and it still holds what was pruned. Then,
+in one write transaction on the live project store (so no other session can commit in between, and a failure
+changes nothing), the selection is checked again, the pruned decisions leave the commons, the log is rewritten
+without their events (the append-only triggers are lifted and restored inside that transaction), a `store.pruned`
+event is appended and the derived tables are rebuilt. `--apply` removes only the ids the user approved from the dry
+run.
 """
 from __future__ import annotations
 
@@ -13,29 +16,43 @@ from pathlib import Path
 from typing import Any
 
 from dmem import backup, base, caches, commons, events, model, operations, project_store, projects, queries, \
-    registry, search, stores
+    registry, schema, search, stores
 from dmem.base import ToolError
 
 
 # ---------------------------------------------------------------- prune: selection
 
-def select(view: queries.View, ids_text: list[str], filters: dict[str, Any]) -> list[dict[str, Any]]:
-    """The current project's decisions a prune names: matching every filter given, and among `ids_text` if any.
+def select(conn: sqlite3.Connection, ids_text: list[str], filters: dict[str, Any]) -> list[dict[str, Any]]:
+    """The decisions of this project store a prune names: matching every filter given, and among `ids_text` if any.
 
     Raises:
-        ToolError: nothing was named, the folder has no decisions, or an id is not this project's.
+        ToolError: nothing was named, or an id is not this project's.
     """
     if not ids_text and not any(filters.values()):
         raise ToolError("Name decisions to prune: ids, or --before, --topic, --status or --unreviewed-only.")
-    if view.stores.own is None or view.project is None:
-        raise ToolError("This folder's project has no decisions.")
-    conn = view.stores.own.conn
     wanted = {operations.resolve_own(conn, t) for t in ids_text}
     found = search.candidates(conn, "project", search.Filters(topic=filters.get("topic"),
                                                               status=filters.get("status") or "any"))
     before = model.period_of(filters["before"])[0] if filters.get("before") else None
     return [r for r in found if (not wanted or r["id"] in wanted) and (before is None or r["decided_start"] < before)
             and (not filters.get("unreviewed_only") or r["review"] == "unreviewed")]
+
+
+def approved(conn: sqlite3.Connection, ids_text: list[str], filters: dict[str, Any]) -> set[str]:
+    """The ids to remove for good: every id the user approved, each still matching the filters given.
+
+    Raises:
+        ToolError: no ids were given, or one of them no longer matches (the dry run must be run again).
+    """
+    if not ids_text:
+        raise ToolError("--apply removes only the decisions you approved: give their ids from the dry run "
+                        "(for example `dmem prune D-4HXA D-9Q2M --apply`). Nothing was changed.")
+    wanted = {operations.resolve_own(conn, t) for t in ids_text}
+    matching = {r["id"] for r in select(conn, ids_text, filters)}
+    stale = sorted(wanted - matching)
+    if stale:
+        raise ToolError(f"{', '.join(stale)} no longer match the filters; run the dry run again. Nothing was changed.")
+    return wanted
 
 
 def check_kept_history(conn: sqlite3.Connection, pruned: set[str]) -> None:
@@ -63,92 +80,121 @@ def kept_event(event: events.Event, pruned: set[str]) -> events.Event | None:
     return {**event, "data": data}
 
 
-def rewritten_store(live: sqlite3.Connection, pruned: set[str], note: dict[str, Any], target: Path) -> None:
-    """Write the kept events (original seq, id and time) and a `store.pruned` event into a fresh store at `target`."""
-    fresh = stores.open_store(target, "project", create=True)
-    try:
-        with fresh.transaction(write=True) as conn:
-            for event in events.read(live):
-                kept = kept_event(event, pruned)
-                if kept is not None:
-                    conn.execute("INSERT INTO events(seq, id, v, at, type, subject, data) VALUES(?, ?, ?, ?, ?, ?, ?)",
-                                 (kept["seq"], kept["id"], kept["v"], kept["at"], kept["type"], kept["subject"],
-                                  events.dump(kept["data"])))
-            events.append(conn, "store.pruned", None, note, lambda _c, _e: None)
-            stores.rebuild_derived(fresh)
-    finally:
-        fresh.close()
+def rewrite_log(own: stores.Store, pruned: set[str], note: dict[str, Any]) -> None:
+    """Inside the caller's write transaction: keep every other event (original seq, id and time), append a
+    `store.pruned` event and rebuild the derived tables."""
+    conn = own.conn
+    every = list(events.read(conn))
+    schema.lift_append_only(conn)
+    conn.execute("DELETE FROM events")
+    for event in every:
+        kept = kept_event(event, pruned)
+        if kept is not None:
+            conn.execute("INSERT INTO events(seq, id, v, at, type, subject, data) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                         (kept["seq"], kept["id"], kept["v"], kept["at"], kept["type"], kept["subject"],
+                          events.dump(kept["data"])))
+    schema.create_events(conn)                         # the append-only triggers again, in the same transaction
+    events.append(conn, "store.pruned", None, note, lambda _c, _e: None)
+    stores.rebuild_derived(own)
 
 
-def apply_prune(project: dict[str, Any], pruned: set[str], filters: dict[str, Any]) -> str:
-    """Remove the decisions for good: backup, rewrite, copy over the live store, refresh the commons and caches.
+def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str, Any]) -> tuple[list[str], str]:
+    """Remove the approved decisions for good: backup, then one locked rewrite, then the commons and caches.
 
-    Returns the backup folder (shown with `~`) that still holds the pruned content.
+    Returns (the pruned ids, the backup folder shown with `~`, which still holds the pruned content).
+
+    Raises:
+        ToolError: the selection changed since the dry run, or a prune would bring a kept decision back.
     """
     taken = backup.backup("before-prune")
-    live_path = base.project_store_path(project["id"])
-    temporary = live_path.with_name("prune.tmp.sqlite")
-    note = {"ids": sorted(pruned), "filters": {k: v for k, v in filters.items() if v}}
-    with contextlib.closing(stores.connect(live_path)) as live:
-        rewritten_store(live, pruned, note, temporary)
-        with contextlib.closing(sqlite3.connect(temporary)) as source:
-            backup.copy_database(source, live)
-    for suffix in ("", "-wal", "-shm"):
-        temporary.with_name(temporary.name + suffix).unlink(missing_ok=True)
-    _reproject(project)
-    return taken["folder"]
-
-
-def _reproject(project: dict[str, Any]) -> None:
-    """Replace the project's commons entries with its current decisions, then refresh the hook caches."""
     with stores.open_for(project["id"]) as opened:
-        assert opened.own is not None
+        own = opened.own
+        if own is None:
+            raise ToolError("This folder's project has no decisions.")
+        with own.transaction(write=True) as conn:
+            pruned = approved(conn, ids_text, filters)
+            check_kept_history(conn, pruned)
+            commons.remove_decisions(opened.commons, pruned)     # fail closed: gone from the commons first
+            rewrite_log(own, pruned, {"ids": sorted(pruned), "filters": {k: v for k, v in filters.items() if v}})
+        _clear_leftovers(own)
         commons.remove_project(opened.commons, project["id"])
-        commons.project_all(opened.own, opened.commons, opened.registry, project)
-        caches.refresh(opened.registry.conn, opened.commons.conn, opened.own.conn, project)
+        commons.project_all(own, opened.commons, opened.registry, project)
+        caches.refresh(opened.registry.conn, opened.commons.conn, own.conn, project)
+    return sorted(pruned), taken["folder"]
+
+
+def _clear_leftovers(own: stores.Store) -> None:
+    """After a prune: empty the write-ahead log and compact the file, so no freed page keeps pruned text (best
+    effort: a reader in another session can delay it until its next checkpoint)."""
+    with contextlib.suppress(sqlite3.Error):
+        own.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        own.conn.execute("VACUUM")
+        own.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 def prune(cwd: Path, ids_text: list[str], filters: dict[str, Any], apply: bool) -> dict[str, Any]:
-    """Select (and with `apply`, remove for good) decisions of the project of `cwd`.
+    """List (and with `apply`, remove for good) decisions of the project of `cwd`.
 
     Raises:
-        ToolError: nothing named, an unknown id, or a prune that would bring a kept decision back into effect.
+        ToolError: nothing named, an unknown id, a prune that would bring a kept decision back into effect, or
+            (with `apply`) no ids, or ids that no longer match.
     """
     with queries.reading(cwd) as view:
-        rows = select(view, ids_text, filters)
-        pruned = {r["id"] for r in rows}
-        assert view.stores.own is not None and view.project is not None
-        check_kept_history(view.stores.own.conn, pruned)
+        if view.stores.own is None or view.project is None:
+            raise ToolError("This folder's project has no decisions.")
+        conn = view.stores.own.conn
+        rows = select(conn, ids_text, filters)
+        check_kept_history(conn, approved(conn, ids_text, filters) if apply else {r["id"] for r in rows})
         project, items = view.project, queries.to_items(view, [{**r, "origin": "this-project"} for r in rows])
-    folder = apply_prune(project, pruned, filters) if apply and pruned else None
-    return {"project": project, "items": items, "applied": bool(folder), "backup": folder}
+    if not apply:
+        return {"project": project, "items": items, "applied": False, "backup": None}
+    pruned, folder = apply_prune(project, ids_text, filters)
+    return {"project": project, "items": [i for i in items if i["id"] in pruned], "applied": True, "backup": folder}
 
 
 # ---------------------------------------------------------------- moved folders
 
 def link_folder(path: Path, ref: str) -> dict[str, Any]:
-    """Add a folder (its git top level, or the folder itself) to a project.
+    """Add a folder (its git top level, or the folder itself) to a project, when the identity rule agrees that the
+    folder can belong to it; the check and the change happen in one registry transaction.
 
     Raises:
-        ToolError: the project is unknown, or the folder belongs to another project.
+        ToolError: the project is unknown, the folder belongs to another project, or its git history or `origin`
+            say it is not that project's checkout.
     """
     operations.require_init()
-    folder = projects.resolve(path).folder
+    found = projects.resolve(path)
     registry_store, commons_store = stores.open_shared()
     try:
-        project = operations.project_by_ref(registry_store, ref)
-        owner = registry.by_path(registry_store.conn, folder)
-        if owner and owner != project["id"]:
-            other = registry.project(registry_store.conn, owner) or {"name": owner}
-            raise ToolError(f"{base.hide_home(folder)} belongs to project {other['name']}; nothing was changed.")
         with registry_store.transaction(write=True) as conn:
-            events.append(conn, "project.path", project["id"], {"id": project["id"], "path": folder},
+            project = operations.project_by_ref(registry_store, ref)
+            _check_link_target(registry_store, found, project)
+            events.append(conn, "project.path", project["id"], {"id": project["id"], "path": found.folder},
                           stores.applier("registry"))
         caches.refresh(registry_store.conn, commons_store.conn, None, None)
-        return {"project": project["name"], "path": base.hide_home(folder)}
+        return {"project": project["name"], "path": base.hide_home(found.folder)}
     finally:
         registry_store.close()
         commons_store.close()
+
+
+def _check_link_target(registry_store: stores.Store, found: projects.Identity, project: dict[str, Any]) -> None:
+    """Refuse a folder seen in another project, or one the identity rule would not give to `project`.
+
+    Raises:
+        ToolError: naming the project the folder belongs to, or saying why it cannot be this project's.
+    """
+    shown = base.hide_home(found.folder)
+    owner = registry.by_path(registry_store.conn, found.folder)
+    claimed = projects.match(found, registry.projects(registry_store.conn), project["id"])
+    other_id = owner if owner and owner != project["id"] else claimed if claimed and claimed != project["id"] else None
+    if other_id:
+        other = registry.project(registry_store.conn, other_id) or {"name": other_id}
+        raise ToolError(f"{shown} belongs to project {other['name']}; nothing was changed.")
+    if claimed is None:
+        raise ToolError(f"{shown} is not a checkout of project {project['name']}: its git history, its `origin` or "
+                        "its being outside git differ, so commands there would not use that project. Nothing was "
+                        "changed.")
 
 
 def git_folders(roots: list[Path]) -> list[Path]:
@@ -161,26 +207,38 @@ def git_folders(roots: list[Path]) -> list[Path]:
 
 
 def refresh(roots: list[Path] | None) -> list[dict[str, Any]]:
-    """Check each project's current folder: ok, moved (found again by its git root commit and linked) or missing."""
+    """Check each project's current folder: ok, moved (a checkout found that the identity rule gives to the
+    project, then linked) or missing."""
     operations.require_init()
     registry_store, commons_store = stores.open_shared()
     try:
-        known = [(p, registry.paths(registry_store.conn, p["id"])) for p in registry.projects(registry_store.conn)]
+        every = registry.projects(registry_store.conn)
+        known = [(p, registry.paths(registry_store.conn, p["id"])) for p in every]
+        search_roots = roots or sorted({Path(paths[0]["path"]).parent for _, paths in known if paths})
+        candidates = {}
+        for folder in git_folders([r for r in search_roots if r.is_dir()]):
+            found = projects.resolve(folder)
+            candidates[found.folder] = _owner_by_rule(found, every, registry.by_path(registry_store.conn, found.folder))
     finally:
         registry_store.close()
         commons_store.close()
-    search_roots = roots or sorted({Path(paths[0]["path"]).parent for _, paths in known if paths})
-    candidates = {str(f): set(projects.resolve(f).roots) for f in git_folders([r for r in search_roots if r.is_dir()])}
     return [_refresh_one(project, paths, candidates) for project, paths in known]
 
 
-def _refresh_one(project: dict[str, Any], paths: list[dict[str, Any]], candidates: dict[str, set[str]]) -> dict[str, Any]:
+def _owner_by_rule(found: projects.Identity, every: list[dict[str, Any]], path_owner: str | None) -> str | None:
+    """The project the identity rule gives this folder to, or None (unknown, or several could claim it)."""
+    try:
+        return projects.match(found, every, path_owner)
+    except ToolError:
+        return None
+
+
+def _refresh_one(project: dict[str, Any], paths: list[dict[str, Any]], candidates: dict[str, str | None]) -> dict[str, Any]:
     """The refresh result of one project, linking a moved folder when one is found."""
     current = paths[0]["path"] if paths else None
     if current and os.path.isdir(current):
         return {"project": project["name"], "status": "ok", "path": base.hide_home(current)}
-    wanted = set(project.get("roots") or [])
-    found = next((f for f, roots in candidates.items() if wanted and roots & wanted), None)
+    found = next((f for f, owner in candidates.items() if owner == project["id"]), None)
     if found is None:
         return {"project": project["name"], "status": "missing", "path": base.hide_home(current or "")}
     link_folder(Path(found), project["id"])

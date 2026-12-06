@@ -1,7 +1,7 @@
 import unittest
 import unittest.mock
 
-from dmem import base, commons, operations, project_store, queries, search, stores
+from dmem import base, commons, events, operations, project_store, queries, search, stores
 from tests.store.support import project_store as open_project
 from tests.support import StoreCase, fake_repo, repos, sample_draft
 
@@ -64,22 +64,43 @@ class ProjectionTests(StoreCase):
 
 
 class MarkerTests(StoreCase):
-    def test_marker_never_covers_an_event_another_session_left_unprojected(self):
+    def test_an_interrupted_withdrawal_is_never_visible_to_another_project(self):
         (shared,) = operations.record(self.a, sample_draft(title="Shared then private"), self.git)
-        real, fired = commons.project_decisions, []
-
-        def racing(*args, **kwargs):
-            if not fired:        # another session commits a scope change here and stops before projecting it
-                fired.append(True)
-                with unittest.mock.patch.object(operations, "_project_changes", side_effect=RuntimeError("stopped")):
-                    with self.assertRaises(RuntimeError):
-                        operations.edit(self.a, shared["id"], "scope", "project", self.git)
-            return real(*args, **kwargs)
-
-        with unittest.mock.patch.object(commons, "project_decisions", side_effect=racing):
-            operations.record(self.a, sample_draft(scope="project", title="This session's change"), self.git)
-        operations.record(self.a, sample_draft(scope="project", title="Any later command"), self.git)
+        with unittest.mock.patch.object(operations, "_project_changes", side_effect=RuntimeError("stopped")):
+            with self.assertRaises(RuntimeError):
+                operations.edit(self.a, shared["id"], "scope", "project", self.git)
         self.assertEqual(commons_rows(), [])
+        operations.record(self.b, sample_draft(title="Beta reads"), self.git)
+        self.assertEqual([r["title"] for r in commons_rows()], ["Beta reads"])
+        operations.record(self.a, sample_draft(scope="project", title="Any later command"), self.git)
+        self.assertEqual([r["title"] for r in commons_rows()], ["Beta reads"])
+
+    def test_a_withdrawal_that_never_committed_is_shared_again_by_the_next_command(self):
+        (shared,) = operations.record(self.a, sample_draft(title="Still shared"), self.git)
+        with unittest.mock.patch.object(events, "append", side_effect=RuntimeError("stopped")):
+            with self.assertRaises(RuntimeError):
+                operations.edit(self.a, shared["id"], "scope", "project", self.git)
+        self.assertEqual(commons_rows(), [])
+        operations.record(self.a, sample_draft(scope="project", title="Any later command"), self.git)
+        self.assertEqual([r["title"] for r in commons_rows()], ["Still shared"])
+
+    def test_a_dependency_that_becomes_shareable_joins_the_shared_card(self):
+        (target,) = operations.record(self.a, sample_draft(title="Base", scope="project"), self.git)
+        (user,) = operations.record(self.a, sample_draft(title="Uses base", links=[{"kind": "depends_on",
+                                                                                    "to": target["id"]}]), self.git)
+        operations.edit(self.a, target["id"], "scope", "tech", self.git)
+        links = {(r[0], r[1]) for r in _entry_links()}
+        self.assertIn((user["id"], target["id"]), links)
+        operations.edit(self.a, target["id"], "scope", "project", self.git)
+        self.assertNotIn((user["id"], target["id"]), {(r[0], r[1]) for r in _entry_links()})
+
+
+def _entry_links():
+    store = stores.open_store(base.commons_path(), "commons")
+    try:
+        return store.conn.execute("SELECT from_id, to_id FROM entry_links").fetchall()
+    finally:
+        store.close()
 
 
 class SharingTests(StoreCase):

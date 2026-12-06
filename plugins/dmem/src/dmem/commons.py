@@ -6,7 +6,9 @@ names, sources and actors never do, and nothing of `project` scope or of a proje
 
 Each project store records how far its projection got (`commons_marker`: the commons generation and the last
 event projected). The marker only ever names an event read before the projection started, so an event committed
-by another session meanwhile is never marked as done. A command running in project A catches A up from A's own
+by another session meanwhile is never marked as done. A change that may withdraw an entry removes it from the
+commons before it commits (fail closed), so an interruption leaves the entry missing rather than stale; the next
+command in the project finds the counts disagree and projects it again. A command running in project A catches A up from A's own
 events only; no process ever repairs another project's projection. `rebuild_all` (an owner command) recreates the
 commons from every project.
 
@@ -103,13 +105,18 @@ def project_decisions(commons: Store, own: Store, registry_store: Store, project
     return shared
 
 
-def touched(event: events.Event) -> list[str]:
-    """The decisions an event changes (its subject and any decision it links to)."""
+def touched(event: events.Event, own: sqlite3.Connection | None = None) -> list[str]:
+    """The decisions an event changes: its subject and any decision it links to; with the project store, also the
+    decisions linking to the subject (their shared links follow its visibility) and the ones it supersedes (a
+    confirmation can close them)."""
     data = event["data"]
     found = [event["subject"]] if event["subject"] else []
     found += [link["to"] for link in data.get("links", [])]
     if "to" in data:
         found.append(data["to"])
+    if own is not None and event["subject"]:
+        found += project_store.incoming(own, event["subject"])
+        found += project_store.links_of(own, event["subject"]).get("supersedes", [])
     return found
 
 
@@ -132,23 +139,39 @@ def _leftover(commons: Store, registry_store: Store, project_id: str) -> bool:
 
 
 def reconcile(own: Store, commons: Store, registry_store: Store, project: dict[str, Any]) -> int:
-    """Catch this project's projection up from its own events; return how many decisions were re-projected."""
-    marker = own.meta_get(MARKER) or {}
-    upto, through = _newest(own)
-    current = generation(commons)
-    if _leftover(commons, registry_store, project["id"]):
-        remove_project(commons, project["id"])
-    if marker.get("generation") == current and marker.get("through", "") == through:
-        return 0
-    if marker.get("generation") != current:
-        remove_project(commons, project["id"])
-        todo = project_store.decision_ids(own.conn)
-    else:
-        after = events.seq_of(own.conn, marker.get("through", ""))
-        todo = [d for e in events.read(own.conn, after) if e["seq"] <= upto for d in touched(e)]
-    project_decisions(commons, own, registry_store, project, todo)
-    mark(own, commons, through)
-    return len(set(todo))
+    """Catch this project's projection up from its own events; return how many decisions were re-projected.
+
+    It holds the project store's write lock throughout, so it never interleaves with a change that withdrew an
+    entry before committing (see `operations`). When the commons holds a different number of this project's
+    entries than the project shares, everything is projected again.
+    """
+    with own.transaction(write=True):
+        marker = own.meta_get(MARKER) or {}
+        upto, through = _newest(own)
+        current = generation(commons)
+        if _leftover(commons, registry_store, project["id"]):
+            remove_project(commons, project["id"])
+        if marker.get("generation") == current and marker.get("through", "") == through \
+                and _counts_agree(own, commons, registry_store, project["id"]):
+            return 0
+        if marker.get("generation") != current or marker.get("through", "") == through:  # new commons, or counts off
+            remove_project(commons, project["id"])
+            todo = project_store.decision_ids(own.conn)
+        else:
+            after = events.seq_of(own.conn, marker.get("through", ""))
+            todo = [d for e in events.read(own.conn, after) if e["seq"] <= upto for d in touched(e, own.conn)]
+        project_decisions(commons, own, registry_store, project, todo)
+        mark(own, commons, through)
+        return len(set(todo))
+
+
+def _counts_agree(own: Store, commons: Store, registry_store: Store, project_id: str) -> bool:
+    """True when the commons holds as many entries of this project as it has shareable decisions."""
+    sharing = current_sharing(registry_store, project_id)
+    expected = 0 if sharing != "tech" else own.conn.execute(
+        "SELECT count(*) FROM decisions WHERE scope = 'tech' AND status != 'retracted'").fetchone()[0]
+    held = commons.conn.execute("SELECT count(*) FROM entries WHERE project_id = ?", (project_id,)).fetchone()[0]
+    return int(expected) == int(held)
 
 
 def project_all(own: Store, commons: Store, registry_store: Store, project: dict[str, Any]) -> int:
@@ -164,6 +187,14 @@ def remove_project(commons: Store, project_id: str) -> None:
     with commons.transaction(write=True) as conn:
         for (entry_id,) in conn.execute("SELECT id FROM entries WHERE project_id = ?", (project_id,)).fetchall():
             _remove(conn, entry_id)
+        conn.execute("DELETE FROM shared_problems WHERE id NOT IN (SELECT shared_problem_id FROM entries)")
+
+
+def remove_decisions(commons: Store, decision_ids: Iterable[str]) -> None:
+    """Delete the commons entries of these decisions (before a change that may withdraw them commits)."""
+    with commons.transaction(write=True) as conn:
+        for decision_id in dict.fromkeys(decision_ids):
+            _remove(conn, decision_id)
         conn.execute("DELETE FROM shared_problems WHERE id NOT IN (SELECT shared_problem_id FROM entries)")
 
 

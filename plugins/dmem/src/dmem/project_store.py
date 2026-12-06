@@ -90,11 +90,11 @@ def _recorded(conn: sqlite3.Connection, event: Event) -> None:
 
 
 def _link(conn: sqlite3.Connection, event: Event, from_id: str, kind: str, to_id: str, at: str) -> None:
-    """Store a link; a supersede closes the target (status superseded, valid until the new decision's time)."""
+    """Store a link. A supersede from a confirmed decision closes the target (status superseded, valid until the new
+    decision's time); one from an unreviewed decision waits until that decision is confirmed."""
     conn.execute("INSERT OR IGNORE INTO links(from_id, kind, to_id, at) VALUES(?, ?, ?, ?)", (from_id, kind, to_id, at))
-    if kind == "supersedes":
-        conn.execute("UPDATE decisions SET status = 'superseded', valid_until = ? WHERE id = ? AND status = 'accepted'",
-                     (at, to_id))
+    if kind == "supersedes" and _review(conn, from_id) == "confirmed":
+        _close(conn, to_id, at)
     _history(conn, from_id, event, {"kind": "linked", "link": kind, "to": to_id})
     _history(conn, to_id, event, {"kind": LINK_BACK[kind], "from": from_id})
 
@@ -135,9 +135,27 @@ def _retracted(conn: sqlite3.Connection, event: Event) -> None:
     _history(conn, event["data"]["id"], event, {"kind": "retracted"})
 
 
+def _review(conn: sqlite3.Connection, decision_id: str) -> str | None:
+    row = conn.execute("SELECT review FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+    return row[0] if row else None
+
+
+def _close(conn: sqlite3.Connection, decision_id: str, at: str) -> None:
+    """Supersede an accepted decision at `at`."""
+    conn.execute("UPDATE decisions SET status = 'superseded', valid_until = ? WHERE id = ? AND status = 'accepted'",
+                 (at, decision_id))
+
+
 def _confirmed(conn: sqlite3.Connection, event: Event) -> None:
-    conn.execute("UPDATE decisions SET review = 'confirmed' WHERE id = ?", (event["data"]["id"],))
-    _history(conn, event["data"]["id"], event, {"kind": "confirmed"})
+    """Mark the decision reviewed; the supersedes it was waiting on now take effect (unless it was retracted)."""
+    decision_id = event["data"]["id"]
+    conn.execute("UPDATE decisions SET review = 'confirmed' WHERE id = ?", (decision_id,))
+    _history(conn, decision_id, event, {"kind": "confirmed"})
+    row = conn.execute("SELECT status FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+    if row and row[0] != "retracted":
+        for to_id, at in conn.execute("SELECT to_id, at FROM links WHERE from_id = ? AND kind = 'supersedes'",
+                                      (decision_id,)).fetchall():
+            _close(conn, to_id, at)
 
 
 def _pruned(_conn: sqlite3.Connection, _event: Event) -> None:
@@ -180,6 +198,12 @@ def version(conn: sqlite3.Connection, decision_id: str) -> int:
     """The decision's version: the sequence number of the last event that touched it (0 when none did)."""
     row = conn.execute("SELECT max(seq) FROM decision_history WHERE decision_id = ?", (decision_id,)).fetchone()
     return int(row[0] or 0)
+
+
+def incoming(conn: sqlite3.Connection, decision_id: str) -> list[str]:
+    """The decisions that link to this one (any kind)."""
+    return [r[0] for r in conn.execute("SELECT DISTINCT from_id FROM links WHERE to_id = ? ORDER BY from_id",
+                                       (decision_id,))]
 
 
 def links_of(conn: sqlite3.Connection, decision_id: str) -> dict[str, list[str]]:

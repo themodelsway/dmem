@@ -32,6 +32,7 @@ class WindowsTests(HarvestCase):
         from dmem.harvest import sources  # pylint: disable=import-outside-toplevel
         memory = self.claude / "projects" / sources.slug(str(self.a.resolve())) / "memory"
         memory.mkdir(parents=True)
+        write_lines(memory.parent / "s0.jsonl", [claude_record("user", self.a.resolve(), "u0", "Hello.")])
         (memory / "MEMORY.md").write_text("- index\n", encoding="utf-8")
         (memory / "rule.md").write_text("---\nname: x\n---\nAlways use option A for sync.\n", encoding="utf-8")
         (self.a / "AGENTS.md").write_text("# Rules\n\n## Sync\nUse option A for sync; option B needs a server.\n",
@@ -58,6 +59,41 @@ class WindowsTests(HarvestCase):
         code, out, _ = self.dmem("harvest", "windows", "--cwd", self.a)
         self.assertEqual(code, 0)
         self.assertNotIn("sk-abc", out)
+
+
+class OwnershipTests(HarvestCase):
+    """A source counts only when the working folder it records belongs to the project."""
+
+    def test_a_folder_with_the_same_lossy_name_gives_nothing(self):
+        from dmem.harvest import sources  # pylint: disable=import-outside-toplevel
+        twin = self.home / "work" / "al_pha"
+        mine = self.home / "work" / "al-pha"
+        twin.mkdir()
+        mine.mkdir()
+        self.record(mine)
+        folder = self.claude / "projects" / sources.slug(str(mine.resolve()))
+        write_lines(folder / "s1.jsonl", ask_and_answer(twin.resolve()))
+        (folder / "memory").mkdir()
+        (folder / "memory" / "rule.md").write_text("Always use option C for builds.\n", encoding="utf-8")
+        self.assertEqual(self.windows(mine)["windows"], [])
+
+    def test_a_transcript_without_a_working_folder_gives_nothing(self):
+        records = [{k: v for k, v in r.items() if k != "cwd"} for r in ask_and_answer(self.a)]
+        from dmem.harvest import sources  # pylint: disable=import-outside-toplevel
+        write_lines(self.claude / "projects" / sources.slug(str(self.a.resolve())) / "s1.jsonl", records)
+        self.assertEqual(self.windows(self.a)["windows"], [])
+
+    def test_a_nested_repository_is_another_project(self):
+        nested = self.a / "vendor" / "lib"
+        (nested / ".git").mkdir(parents=True)
+        self.transcript(nested, ask_and_answer(nested.resolve()))
+        self.assertEqual(self.windows(self.a)["windows"], [])
+
+    def test_a_subfolder_of_the_project_counts(self):
+        inner = self.a / "src"
+        inner.mkdir()
+        self.transcript(inner, ask_and_answer(inner.resolve()))
+        self.assertEqual(len(self.windows(self.a)["windows"]), 1)
 
 
 class ScanAndIngestTests(HarvestCase):
@@ -114,3 +150,54 @@ class ScanAndIngestTests(HarvestCase):
             self.assertEqual(code, 0, err)
             touched = {p for p in seen if p.startswith(str(base.projects_dir()))}
             self.assertEqual(len(touched), 1, touched)
+
+
+class ProgressTests(HarvestCase):
+    def test_two_drafts_with_one_source_in_a_batch_store_one(self):
+        self.transcript(self.a, ask_and_answer(self.a))
+        (found,) = self.windows(self.a)["windows"]
+        drafts = [sample_draft(source=found["source"]), sample_draft(source=found["source"], title="Same again")]
+        out = self.json_of("harvest", "ingest", "-", "--cwd", self.a,
+                           stdin=json.dumps({"windows": [found["id"]], "drafts": drafts}))
+        self.assertEqual((len(out["items"]), out["repeats"]), (1, ["Same again"]))
+
+    def test_a_moved_project_keeps_its_progress(self):
+        (self.a / "AGENTS.md").write_text("# Rules\n\n## Sync\nUse option A for sync; option B needs a server.\n",
+                                          encoding="utf-8")
+        self.record(self.a)
+        (found,) = self.windows(self.a)["windows"]
+        self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=json.dumps({"windows": [found["id"]]}))
+        moved = self.a.parent / "alpha-moved"
+        self.a.rename(moved)
+        self.json_of("project", "link", moved, "--to", "alpha")
+        self.assertEqual(self.windows(moved)["windows"], [])
+
+
+class PendingSupersedeTests(HarvestCase):
+    def ingest_superseding(self, target_id):
+        draft = sample_draft(title="Harvested replacement", source={"kind": "doc", "ref": "AGENTS.md#sync"},
+                             links=[{"kind": "supersedes", "to": target_id}])
+        return self.json_of("harvest", "ingest", "-", "--cwd", self.a,
+                            stdin=json.dumps({"windows": [], "drafts": [draft]}))["items"][0]
+
+    def status(self, decision_id):
+        return self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["status"]
+
+    def test_an_unreviewed_draft_does_not_close_the_decision_it_supersedes(self):
+        original = self.record(self.a, title="Confirmed original")
+        self.ingest_superseding(original["id"])
+        self.assertEqual(self.status(original["id"]), "accepted")
+
+    def test_confirming_it_closes_the_superseded_decision(self):
+        original = self.record(self.a, title="Confirmed original")
+        draft = self.ingest_superseding(original["id"])
+        self.json_of("confirm", draft["id"], "--cwd", self.a)
+        self.assertEqual(self.status(original["id"]), "superseded")
+
+    def test_rejecting_it_leaves_the_original_in_effect(self):
+        original = self.record(self.a, title="Confirmed original")
+        draft = self.ingest_superseding(original["id"])
+        self.json_of("retract", draft["id"], "--cwd", self.a)
+        self.assertEqual(self.status(original["id"]), "accepted")
+        titles = [i["title"] for i in self.json_of("recall", "--cwd", self.b, "--topic", "area-a")["items"]]
+        self.assertEqual(titles, ["Confirmed original"])

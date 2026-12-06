@@ -93,7 +93,8 @@ def cmd_check(args: argparse.Namespace) -> None:
     from dmem import checking  # pylint: disable=import-outside-toplevel
     draft = checking.read_draft(common.read_json_arg(args.input))
     with queries.reading(shared.folder(args)) as view:
-        rows = checking.ranked(draft, queries.candidate_rows(view, checking.draft_text(draft), draft["topics"]))
+        found = queries.candidate_rows(view, checking.draft_text(draft), draft["topics"], draft["problem"])
+        rows = checking.ranked(draft, found)
         page = rows[:args.budget]
         items = queries.to_items(view, page)
         for item, row in zip(items, page, strict=True):

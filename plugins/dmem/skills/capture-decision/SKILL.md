@@ -16,7 +16,7 @@ Record the decision once the choice is settled, not while it is still open. One 
 - First run `dmem status --setup`. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
-    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+    > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
@@ -43,7 +43,10 @@ if you do not know it.
 2. Read every close candidate (`same_problem` is true, or `score` is 0.5 or more) in full with
    `dmem show <ids>`; its context tells you whether it is the same situation. The score is evidence, not a verdict:
    two decisions can share every word and still disagree.
-3. Then:
+3. Candidates are listed with the same problem first. Links (`reaffirms`, `supersedes`) can point only at this
+   project's decisions; a candidate with `"origin": "other-project"` is reference only: never link to it, never ask
+   whether it is replaced, and treat it as "nothing on the same problem" here (mention it in `context` if it
+   helped). Then, for this project's candidates:
    - **Nothing on the same problem:** record.
    - **Same problem, same answer:** record with a `reaffirms` link to it, without asking. If nothing new was
      said, skip the record.

@@ -16,7 +16,7 @@ Earlier decisions are defaults: follow them, or depart from them on purpose and 
 - First run `dmem status --setup`. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
-    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+    > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:

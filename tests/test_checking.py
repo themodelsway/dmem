@@ -46,6 +46,17 @@ class CheckCommandTests(CliCase):
         self.assertTrue(first["match"]["same_problem"])
         self.assertEqual(first["match"]["shared_topics"], ["area-a", "area-a/item-a"])
 
+    def test_the_same_problem_survives_a_budget_of_one(self):
+        earlier = self.record(self.a, title="Use option A", problem="Which store holds the queue?",
+                              decision="Option A.", topics=["area-c"])
+        self.record(self.b, title="Queue store queue store choice", problem="Queue store for queue jobs?",
+                    decision="Queue store queue option B queue.", topics=["area-a"])
+        draft = {"title": "Queue store queue choice", "problem": "which store  holds the QUEUE?",
+                 "decision": "Queue store queue option B.", "topics": ["area-a"]}
+        (item,) = self.check(self.a, draft, "--budget", "1")["items"]
+        self.assertEqual(item["id"], earlier["id"])
+        self.assertTrue(item["match"]["same_problem"])
+
     def test_identical_draft_scores_one(self):
         self.record(self.a)
         draft = {k: v for k, v in sample_draft().items() if k in ("title", "problem", "decision", "topics")}

@@ -13,7 +13,7 @@ import sqlite3
 from typing import Final
 
 KINDS: Final[tuple[str, ...]] = ("project", "registry", "commons")
-VERSION: Final[dict[str, int]] = {"project": 1, "registry": 1, "commons": 1}
+VERSION: Final[dict[str, int]] = {"project": 2, "registry": 1, "commons": 1}
 
 EVENTS: Final[str] = """
 CREATE TABLE IF NOT EXISTS events(
@@ -130,6 +130,13 @@ def has_events(kind: str) -> bool:
 def create_events(conn: sqlite3.Connection) -> None:
     """Create the events and meta tables and the append-only triggers (inside the caller's transaction)."""
     _run_script(conn, EVENTS)
+
+
+def lift_append_only(conn: sqlite3.Connection) -> None:
+    """Drop the append-only triggers inside the caller's transaction. Only prune calls this, and it restores them
+    with `create_events` before the same transaction commits."""
+    conn.execute("DROP TRIGGER IF EXISTS events_no_update")
+    conn.execute("DROP TRIGGER IF EXISTS events_no_delete")
 
 
 class _Fts:

@@ -23,6 +23,9 @@ RULE: Final[re.Pattern[str]] = re.compile(
 APPROVAL: Final[re.Pattern[str]] = re.compile(
     r"^\s*(yes|yep|yeah|ok|okay|sure|go ahead|do it|sounds good|agreed|lgtm|approved?|go|correct)\b", re.I)
 PROPOSAL: Final[re.Pattern[str]] = re.compile(r"\b(recommend|suggest|propose|option|should we|shall i|i'd go)\b", re.I)
+SECRET_NAME: Final[str] = (r"(?<![A-Za-z0-9])[\w.-]*(?:password|passwd|pwd|secret|token|api[_ -]?key|access[_ -]?key|"
+                           r"private[_ -]?key|credentials?)[\w.-]*")
+"""A field name that holds a secret (`password`, `DB_PASSWORD`, `"client_secret"`, `api-key`), in any case."""
 SECRETS: Final[list[tuple[re.Pattern[str], str]]] = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)", re.S), "[private key]"),
     (re.compile(r"\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}"), "[key]"),
@@ -30,8 +33,10 @@ SECRETS: Final[list[tuple[re.Pattern[str], str]]] = [
     (re.compile(r"\b(ghp|gho|ghs|ghu|github_pat|glpat)_[A-Za-z0-9_]{16,}"), "[token]"),
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "[token]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[token]"),
-    (re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_ -]?key|access[_ -]?key)\b(\s*[:=]\s*)\S+"),
-     r"\1\2[redacted]"),
+    (re.compile(rf"(?im)({SECRET_NAME}[\"']?\s*[:=]\s*)[|>][-+]?[ \t]*\n(?:[ \t]+\S.*(?:\n|$))+"),
+     r"\1[redacted]\n"),
+    (re.compile(rf"(?i)({SECRET_NAME}[\"']?\s*[:=]\s*)(\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|[^\s,;}}]+)"),
+     r"\1[redacted]"),
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[email]"),
     (re.compile(r"\b[0-9a-fA-F]{32,}\b"), "[hex]"),
 ]
@@ -58,7 +63,7 @@ def window(source: Source, signal: str, anchor: str, text: str, at: str, precisi
     """One window: a stable id from the source and anchor, redacted text, and its source pointer."""
     clean = cut(redact(text.strip()), MAX_CHARS)
     ref = cut(f"{base.hide_home(str(source.path))}#{anchor}", 300)
-    key = hashlib.sha256(f"{source.kind}|{source.path}|{anchor}".encode()).hexdigest()[:16].upper()
+    key = hashlib.sha256(f"{source.kind}|{source.key or source.path}|{anchor}".encode()).hexdigest()[:16].upper()
     return {"id": f"W-{key}", "signal": signal, "at": at, "precision": precision, "text": clean,
             "source": {"kind": source.kind, "ref": ref, "hash": hashlib.sha256(clean.encode()).hexdigest()}}
 

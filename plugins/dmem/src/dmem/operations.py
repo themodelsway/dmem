@@ -217,15 +217,22 @@ def recorded_data(conn: Any, draft: model.Draft, identity: Identity, review: str
     }
 
 
-def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git, review: str = "confirmed") -> list[dict[str, str]]:
+BeforeRecord = Callable[[Store, list[model.Draft]], list[model.Draft]]
+"""Runs inside the record transaction before anything is stored: returns the drafts to store, and may write
+the project's meta (harvest uses it to drop repeats and mark windows done in the same transaction)."""
+
+
+def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git, review: str = "confirmed",
+           before: BeforeRecord | None = None, allow_empty: bool = False) -> list[dict[str, str]]:
     """Validate and store one draft or a list of drafts (all or nothing); return [{id, title}] in order.
 
-    Harvested drafts are stored with `review="unreviewed"`; everything else is confirmed.
+    Harvested drafts are stored with `review="unreviewed"`; everything else is confirmed. With `allow_empty`, an
+    empty list is accepted (the transaction then only runs `before`).
 
     Raises:
         ToolError: any draft is invalid (every problem is listed), or a link target is not usable.
     """
-    drafts, problems = model.validate_batch(raw)
+    drafts, problems = ([], []) if allow_empty and raw == [] else model.validate_batch(raw)
     if problems:
         raise ToolError("\n".join(problems))
     with writing(cwd, git) as session:
@@ -234,7 +241,7 @@ def record(cwd: Path, raw: Any, git: GitRunner = projects.run_git, review: str =
         identity = session.identity
         assert identity is not None
         with session.own.transaction(write=True) as conn:
-            for draft in drafts:
+            for draft in before(session.own, drafts) if before else drafts:
                 data = recorded_data(conn, draft, identity, review)
                 stored.append(events.append(conn, "decision.recorded", data["decision"]["id"], data, apply))
         _project_changes(session)
@@ -256,9 +263,16 @@ Build = Callable[[Any, dict[str, Any]], dict[str, Any] | None]
 """Makes a change event's data from the committed row; None means there is nothing to change."""
 
 
+WITHDRAWING = frozenset({"decision.edited", "decision.retracted"})
+"""Changes that can take a decision out of the commons or change what it shows there."""
+
+
 def _change(place: Place, id_text: str, kind: str, build: Build, git: GitRunner,
             version: int | None = None) -> tuple[dict[str, Any], bool]:
     """Append one change event to a decision (built from the current row), then project it.
+
+    A withdrawing change removes the decision's commons entry before it commits, so an interruption leaves the
+    entry missing (restored by the next command) and never stale for other projects.
 
     Returns the decision afterwards and whether an event was stored.
 
@@ -273,6 +287,8 @@ def _change(place: Place, id_text: str, kind: str, build: Build, git: GitRunner,
             row = project_store.decision(conn, decision_id)
             assert row is not None
             data = build(conn, row)
+            if data is not None and kind in WITHDRAWING:
+                commons.remove_decisions(session.stores.commons, [decision_id])
             event = None if data is None else events.append(conn, kind, decision_id, data, stores.applier("project"))
         if event is not None:
             _project_changes(session)
@@ -328,9 +344,35 @@ def confirm(place: Place, id_text: str, git: GitRunner = projects.run_git) -> tu
     Raises:
         ToolError: the decision is not in this project.
     """
-    def build(_conn: Any, row: dict[str, Any]) -> dict[str, Any] | None:
-        return None if row["review"] == "confirmed" else {"id": row["id"]}
-    return _change(place, id_text, "decision.confirmed", build, git)
+    return confirm_all(place, [id_text], git)[0]
+
+
+def confirm_all(place: Place, ids_text: list[str], git: GitRunner = projects.run_git) -> list[tuple[dict[str, Any], bool]]:
+    """Mark several unreviewed decisions as reviewed, all or nothing: every id is resolved before anything is
+    written, and the confirmations are one transaction. Returns (decision, whether it changed) per id, in order.
+
+    Raises:
+        ToolError: any id is not a decision of this project (every unknown id is listed; nothing is changed).
+    """
+    with _session(place, git) as session:
+        with session.own.transaction(write=True) as conn:
+            resolved, problems = [], []
+            for text in dict.fromkeys(ids_text):
+                try:
+                    resolved.append(resolve_own(conn, text))
+                except ToolError as exc:
+                    problems.append(str(exc))
+            if problems:
+                raise ToolError("\n".join(problems) + "\nNothing was confirmed.")
+            changed = {}
+            for decision_id in dict.fromkeys(resolved):
+                row = project_store.decision(conn, decision_id)
+                changed[decision_id] = bool(row) and row["review"] != "confirmed"
+                if changed[decision_id]:
+                    events.append(conn, "decision.confirmed", decision_id, {"id": decision_id}, stores.applier("project"))
+        if any(changed.values()):
+            _project_changes(session)
+        return [(project_store.decision(session.own.conn, d) or {}, changed[d]) for d in dict.fromkeys(resolved)]
 
 
 def retract(place: Place, id_text: str, git: GitRunner = projects.run_git,
@@ -407,6 +449,8 @@ def set_sharing(ref: str, value: str) -> dict[str, Any]:
     registry_store, commons_store = stores.open_shared()
     try:
         project = project_by_ref(registry_store, ref)
+        if value == "none":
+            _withdraw_hints()
         if project["sharing"] != value:
             with registry_store.transaction(write=True) as conn:
                 events.append(conn, "project.updated", project["id"], {"id": project["id"], "field": "sharing",
@@ -425,6 +469,18 @@ def set_sharing(ref: str, value: str) -> dict[str, Any]:
     finally:
         registry_store.close()
         commons_store.close()
+
+
+def _withdraw_hints() -> None:
+    """Delete the hooks' index before sharing is turned off, so no hook keeps hinting at the project's topics.
+
+    Raises:
+        ToolError: the index could not be deleted; sharing is left as it was.
+    """
+    try:
+        caches.withdraw_index()
+    except OSError as exc:
+        raise ToolError(f"The hook cache could not be cleared ({exc}); sharing was not changed.") from exc
 
 
 def rebuild_all() -> int:

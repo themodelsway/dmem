@@ -8,6 +8,7 @@ import io
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,24 @@ def fixed_time(start: str = "2026-11-27T10:00:00+00:00", seed: int = 7) -> Itera
 def utc(text: str) -> datetime:
     """A UTC datetime from an ISO string (helper for building expected values)."""
     return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def git_checkout(folder: Path, origin: str | None = None) -> Path:
+    """A git repository with one commit in `folder` (created when missing), with `origin` when given."""
+    folder.mkdir(parents=True, exist_ok=True)
+    steps = [["init", "-q"], ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q",
+                              "--allow-empty", "-m", "start"]]
+    steps += [["remote", "add", "origin", origin]] if origin else []
+    for argv in steps:
+        subprocess.run(["git", "-C", str(folder), *argv], check=True, capture_output=True)
+    return folder
+
+
+def needs_git(case: unittest.TestCase, folder: Path, origin: str | None = None) -> Path:
+    """A git checkout in `folder` (see `git_checkout`), or the test is skipped when git is missing."""
+    if shutil.which("git") is None:
+        case.skipTest("git is not installed")
+    return git_checkout(folder, origin)
 
 
 class FakeGit:

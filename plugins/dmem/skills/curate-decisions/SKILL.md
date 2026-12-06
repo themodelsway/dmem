@@ -17,7 +17,7 @@ removes for good and is for content the user does not want kept at all.
 - First run `dmem status --setup`. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
-    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+    > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
@@ -38,7 +38,9 @@ were recorded in error.
    It changes nothing and lists what would go.
 2. Show the user the list and ask, in plain words:
    > These 4 decisions would be deleted for good, not just hidden. Delete them?
-3. Only after a clear yes, run the same command with `--apply`. Tell the user that a backup taken just before still
+3. Only after a clear yes, run prune with the ids of exactly the decisions the user approved, the same filters, and
+   `--apply`: `dmem prune D-4HXA D-9Q2M --status retracted --apply`. It removes only those ids. If it says an id
+   no longer matches, run the dry run again and ask again. Tell the user that a backup taken just before still
    holds them, and that deleting that backup folder removes them completely.
 
 If prune refuses because a decision replaced one that is kept, prune both or neither, as the user prefers.

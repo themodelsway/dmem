@@ -1,5 +1,6 @@
 """decision-record and decision-ledger specs, at the command level."""
 import json
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -192,6 +193,37 @@ class RestoreTests(CliCase):
         self.assertEqual(len(self.json_of("recall", "--cwd", self.a)["items"]), 2)
         self.assertEqual(len(self.json_of("recall", "--cwd", self.b)["items"]), 1)
 
+    def test_a_backup_missing_a_project_store_changes_nothing(self):
+        self.record(self.a)
+        self.record(self.b, title="Beta")
+        folder = self.take_backup()
+        (gone,) = list((folder / "projects").glob("*/store.sqlite"))[:1]
+        gone.unlink()
+        code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 1)
+        self.assertIn("not a complete backup", err)
+        self.assertEqual(len(stores.project_ids_on_disk()), 2)
+        self.assertEqual(len(self.json_of("recall", "--cwd", self.a)["items"]), 1)
+        self.assertEqual(len(self.json_of("recall", "--cwd", self.b)["items"]), 1)
+
+    def test_a_file_of_the_wrong_kind_changes_nothing(self):
+        self.record(self.a)
+        folder = self.take_backup()
+        (project,) = list((folder / "projects").glob("*/store.sqlite"))
+        shutil.copyfile(folder / "commons" / "store.sqlite", project)
+        code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 1)
+        self.assertIn("not a project store", err)
+
+    def test_a_backup_without_its_list_restores_only_single_projects(self):
+        self.record(self.a)
+        folder = self.take_backup()
+        (folder / "manifest.json").unlink()
+        code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 1)
+        self.assertIn("--project", err)
+        self.assertEqual(self.dmem("restore", folder, "--project", "alpha")[0], 0)
+
     def test_backup_without_a_registry_is_not_a_full_backup(self):
         self.record(self.a)
         folder = self.take_backup()
@@ -259,6 +291,13 @@ class ConfirmTests(CliCase):
         self.assertIn("Already confirmed", out["note"])
         history = self.json_of("show", decision_id, "--history", "--cwd", self.a)["items"][0]["history"]
         self.assertEqual([h["kind"] for h in history].count("confirmed"), 1)
+
+    def test_an_unknown_id_confirms_nothing(self):
+        decision_id = self.unreviewed(self.a)
+        code, _, err = self.dmem("confirm", decision_id, "D-UNKNOWN0", "--cwd", self.a)
+        self.assertEqual(code, 1)
+        self.assertIn("Nothing was confirmed", err)
+        self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["review"], "unreviewed")
 
     def test_confirm_reaches_the_commons_and_survives_rebuild(self):
         decision_id = self.unreviewed(self.a)

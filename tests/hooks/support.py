@@ -7,6 +7,7 @@ import sys
 from tests.support import PLUGIN_ROOT
 
 HOOK = PLUGIN_ROOT / "hooks" / "dmem_hook.py"
+IDENTITY = PLUGIN_ROOT / "src" / "dmem" / "identity.py"
 
 
 def run_hook(event: str, payload: object, home, python: str = sys.executable) -> subprocess.CompletedProcess:

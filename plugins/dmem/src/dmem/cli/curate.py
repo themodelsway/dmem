@@ -17,7 +17,8 @@ def cmd_prune(args: argparse.Namespace) -> None:
         note = (f"Pruned {len(result['items'])} decisions for good. The backup {result['backup']} still holds them; "
                 "delete that folder to remove them completely.")
     else:
-        note = f"Dry run: {len(result['items'])} decisions would be pruned. Add --apply to remove them for good."
+        note = (f"Dry run: {len(result['items'])} decisions would be pruned. To remove them for good, run prune again "
+                "with their ids and --apply.")
     response = render.envelope("prune", result["project"], result["items"], applied=result["applied"],
                                backup=result["backup"], note=note)
     shared.show(response, args.format)
@@ -42,7 +43,8 @@ def register(sub: Any) -> None:
     p.add_argument("--topic", type=read.topic_key, metavar="T", help="under this topic")
     p.add_argument("--status", choices=read.STATUSES, help="in this status (default: any)")
     p.add_argument("--unreviewed-only", action="store_true", help="only unreviewed decisions")
-    p.add_argument("--apply", action="store_true", help="remove them (a backup is taken first)")
+    p.add_argument("--apply", action="store_true",
+                   help="remove the decisions named by id, each still matching any filter (a backup is taken first)")
     shared.add_cwd(p)
     shared.add_format(p)
     p.set_defaults(fn=cmd_prune)

@@ -6,7 +6,9 @@ description: Import the decisions already made in this project from its history 
 # Harvest decisions
 
 Code finds the likely moments in the project's history and cuts them into short, redacted windows. You decide
-which windows hold a lasting decision and write the records. Everything stays on this computer.
+which windows hold a lasting decision and write the records. dmem stores everything on this computer and sends
+nothing; the windows you read reach this session the way any file you open does, so read them only once the user
+has said yes.
 
 <!-- shared:preflight -->
 ## Running dmem
@@ -17,7 +19,7 @@ which windows hold a lasting decision and write the records. Everything stays on
 - First run `dmem status --setup`. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
-    > I set up the decision memory on this computer; it stays here and nothing is sent anywhere.
+    > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
@@ -27,12 +29,13 @@ which windows hold a lasting decision and write the records. Everything stays on
 
 ## 1. Estimate first
 
-Run `dmem harvest scan`. It counts windows and characters per source, without any text. Tell the user in one line,
-for example:
-> There are 34 moments in this project's history that may hold decisions. I'll read them and note the ones that do.
+Run `dmem harvest scan`. It counts windows and characters per source, without any text. Before reading any window
+in a project for the first time, ask, giving the count and the kinds of source, for example:
+> There are 34 moments in this project's history (agent transcripts, agent memory, instruction files) that may hold
+> decisions. I'd read short, redacted excerpts of them in this session and note the ones that do. Go ahead?
 
-If there are more than 50 windows, ask before going on:
-> There are 180 moments in this project's history that may hold decisions; reading them all takes a while. Go ahead?
+Go on only after a yes. If there are more than 50 windows, say that reading them all takes a while. Later harvests in
+the same project only read what is new; state the estimate in one line and go on.
 
 ## 2. Read windows in batches
 

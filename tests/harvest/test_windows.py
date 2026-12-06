@@ -74,6 +74,32 @@ class RedactionTests(unittest.TestCase):
         self.assertTrue(clean.startswith("~"))
 
 
+class StructuredSecretTests(unittest.TestCase):
+    """Secrets in JSON, YAML and env form, with quoted, multiword and multiline values."""
+
+    CASES = {
+        "json, quoted name, multiword value": ('{"password": "correct horse battery staple", "user": "x"}',
+                                               "correct horse", '"user": "x"'),
+        "json, escaped quote": ("{'client_secret': 'a b\\'c d'}", "c d", "client_secret"),
+        "json, multiline value": ('"token": "first line\nsecond line"', "second line", '"token"'),
+        "env, prefixed name": ("DB_PASSWORD=hunter2 next", "hunter2", "next"),
+        "yaml block": ("password: |\n  line one\n  line two\nnext: ok", "line two", "next: ok"),
+        "list item": ("api-key: abc123, other: 1", "abc123", "other: 1"),
+    }
+
+    def test_each_value_is_redacted_and_the_rest_kept(self):
+        for name, (text, secret, kept) in self.CASES.items():
+            with self.subTest(name):
+                clean = windows.redact(text)
+                self.assertNotIn(secret, clean)
+                self.assertIn("[redacted]", clean)
+                self.assertIn(kept, clean)
+
+    def test_prose_that_names_a_secret_word_is_kept(self):
+        for text in ("We decided the token budget matters.", "Use the passwordless login."):
+            self.assertEqual(windows.redact(text), text)
+
+
 class DocumentTests(unittest.TestCase):
     def test_sections_split_by_level(self):
         text = "# T\n\n## One\nbody one\n### Sub\nsub body\n## Two\nbody two\n"

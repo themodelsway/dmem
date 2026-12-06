@@ -19,7 +19,9 @@ and brings the relevant ones back when similar work comes up. This folder is the
 - `hooks/`: at session start, a short brief of this project's decisions; on each prompt, a one-line pointer when
   it names a decided topic; at session end, the session is queued for a later harvest. The hook script uses only
   the standard library, reads cache files that `dmem` keeps up to date, and prints nothing when there is nothing
-  useful. It needs `python3` (3.9 or newer) on the path.
+  useful. It needs `python3` (3.9 or newer) on the path. Codex runs a plugin's bundled hooks only after you trust
+  them: when Codex lists the dmem hooks for review, trust them, or there are no briefs, hints or harvest queue (the
+  skills work either way). Claude Code runs them once the plugin is enabled.
 - Installers arrive in a later release.
 
 ## Using it now
@@ -41,5 +43,11 @@ repository.
 
 Decisions are stored on the user's own computer, in `~/.dmem` (or the folder named by `DMEM_HOME`), with one
 file per project. Business and project-specific decisions never leave their project's file. Only technology decisions
-from projects that share them are copied into a separate shared store, without branch names, sources or people. Nothing
-is sent anywhere by the plugin.
+from projects that share them are copied into a separate shared store, without branch names, sources or people.
+
+The plugin sends nothing anywhere and calls no model or network service. What it prints (the session brief, prompt
+hints, command output and harvest windows) goes to the agent session you run, which treats it like any file it reads;
+what happens to that session's context is governed by your agent host's own data handling. So the plugin prints only
+the current project's decisions and the technology decisions other projects share, redacts secrets from harvest
+excerpts, asks before a first harvest reads a project's history, and shows no brief when it cannot tell for certain
+which project a folder belongs to.

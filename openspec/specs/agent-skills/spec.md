@@ -73,7 +73,7 @@ Before recording, `capture-decision` SHALL tell the agent to run `dmem check -` 
 - **THEN** it runs `dmem check -`, and gives the three answers and the action for each
 
 ### Requirement: Earlier decision with the same answer
-When an earlier accepted decision answers the same problem the same way, `capture-decision` SHALL tell the agent to record with a `reaffirms` link without asking the user.
+When an earlier accepted decision answers the same problem the same way, `capture-decision` SHALL tell the agent to record with a `reaffirms` link without asking the user. Links and the change-of-mind question SHALL apply only to the current project's candidates; a candidate from another project is reference only and is never linked to.
 
 #### Scenario: Same answer again
 - **WHEN** the skill text is read

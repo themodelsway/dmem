@@ -89,7 +89,7 @@ def topic_keys(conn: sqlite3.Connection, kind: str, key: str) -> list[str]:
 
 
 @dataclass
-class Filters:
+class Filters:  # pylint: disable=too-many-instance-attributes  # a plain record: one field per filter
     """What a recall asks for. Periods are (start, end) in UTC ISO text."""
 
     query: str | None = None
@@ -100,6 +100,7 @@ class Filters:
     as_of: tuple[str, str] | None = None
     status: str = "accepted"
     review: str | None = None
+    same_problem: str | None = None
     project_id: str | None = None
     exclude_projects: tuple[str, ...] = ()
 
@@ -128,6 +129,11 @@ def _where(kind: str, f: Filters, conn: sqlite3.Connection) -> tuple[list[str], 
         link, col = ("decision_topics", "decision_id") if kind == "project" else ("entry_topics", "entry_id")
         clauses.append(f"t.id IN (SELECT {col} FROM {link} WHERE topic_key IN ({', '.join('?' * len(keys))}))")
         params += keys
+    if f.same_problem:
+        problems = "SELECT id FROM problems" if kind == "project" else "SELECT id FROM shared_problems"
+        column = "problem_id" if kind == "project" else "shared_problem_id"
+        clauses.append(f"t.{column} IN ({problems} WHERE norm = ?)")
+        params.append(project_store.norm(f.same_problem))
     if kind == "commons" and f.project_id:
         clauses.append("t.project_id = ?")
         params.append(f.project_id)

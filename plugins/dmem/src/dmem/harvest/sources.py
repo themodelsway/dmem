@@ -1,6 +1,9 @@
 """Finding the current project's history and reading it as turns (harvest spec, design D2).
 
-A source belongs to the project when its working folder is inside one of the project's folders. Claude Code
+A conversation belongs to the project only when the working folder it records is one of the project's folders, or
+below one with no other git checkout in between (a nested repository is another project). A source that records no
+working folder, or whose folder cannot be tied to the project, is left out; a folder name is never proof, because
+Claude Code's folder names are lossy (`a-b` and `a_b` get the same one). Claude Code
 transcripts and their memory folders live under `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex sessions under
 `CODEX_HOME` (default `~/.codex`); instruction files and OpenSpec designs are read from the project's own folder.
 Nothing read here leaves this module except as turns of the project's own sources.
@@ -34,10 +37,12 @@ class Turn:
 
 @dataclass
 class Source:
-    """One file of history: its kind (a source pointer kind) and path."""
+    """One file of history: its kind (a source pointer kind), its path, and a key that names it the same wherever
+    the project's folder is (window ids are made from it, so a moved project keeps its progress)."""
 
     kind: str
     path: Path
+    key: str = ""
 
 
 def claude_root() -> Path:
@@ -55,11 +60,26 @@ def slug(path: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
-def inside(folder: str | None, roots: list[str]) -> bool:
-    """True when `folder` is one of `roots` or below one of them."""
+def owns(folder: str | None, roots: list[str]) -> bool:
+    """True when a source's working folder is one of `roots`, or below one with no other git checkout in between."""
     if not folder:
         return False
-    return any(folder == r or folder.startswith(r.rstrip("/\\") + os.sep) for r in roots)
+    for root in (r.rstrip("/\\") for r in roots):
+        if folder == root:
+            return True
+        if folder.startswith(root + os.sep) and not _nested_checkout(Path(folder), Path(root)):
+            return True
+    return False
+
+
+def _nested_checkout(folder: Path, root: Path) -> bool:
+    """True when `folder` or a folder between it and `root` (`root` itself excluded) holds `.git`."""
+    for candidate in (folder, *folder.parents):
+        if candidate == root:
+            return False
+        if (candidate / ".git").exists():
+            return True
+    return False
 
 
 def records(path: Path) -> Iterator[dict[str, Any]]:
@@ -86,16 +106,11 @@ def queued_paths() -> list[Path]:
 # ---------------------------------------------------------------- Claude Code
 
 def claude_transcripts(roots: list[str]) -> list[Path]:
-    """This project's Claude Code transcripts: in a folder named after a project path, or whose cwd is inside it."""
+    """This project's Claude Code transcripts: those whose recorded working folder the project owns."""
     projects = claude_root() / "projects"
-    names = {slug(r) for r in roots}
     candidates = sorted(projects.glob("*/*.jsonl")) if projects.is_dir() else []
     candidates += [p for p in queued_paths() if p.suffix == ".jsonl" and "sessions" not in p.parts]
-    out = []
-    for path in dict.fromkeys(candidates):
-        if path.parent.name in names or inside(_claude_cwd(path), roots):
-            out.append(path)
-    return out
+    return [path for path in dict.fromkeys(candidates) if owns(_claude_cwd(path), roots)]
 
 
 def _claude_cwd(path: Path) -> str | None:
@@ -164,20 +179,32 @@ def _result_text(content: Any) -> str:
 
 
 def claude_memory(roots: list[str]) -> list[Path]:
-    """This project's agent memory files (not the index), in the memory folder named after a project path."""
+    """This project's agent memory files (not the index), from memory folders `memory_owned` accepts."""
     projects = claude_root() / "projects"
-    folders = [projects / slug(r) / "memory" for r in roots]
-    return [p for f in folders if f.is_dir() for p in sorted(f.glob("*.md")) if p.name != "MEMORY.md"]
+    folders = [projects / slug(r) for r in dict.fromkeys(roots)]
+    return [p for f in folders if memory_owned(f, roots) for p in sorted((f / "memory").glob("*.md"))
+            if p.name != "MEMORY.md"]
+
+
+def memory_owned(folder: Path, roots: list[str]) -> bool:
+    """True when a Claude Code project folder's transcripts prove it is this project's: at least one records a
+    working folder, and every working folder recorded there is one of `roots` (a folder name alone could be
+    another path's, so a folder without transcripts is left out)."""
+    if not (folder / "memory").is_dir():
+        return False
+    found = [_claude_cwd(p) for p in sorted(folder.glob("*.jsonl"))]
+    named = [cwd for cwd in found if cwd]
+    return bool(named) and all(cwd in roots for cwd in named)
 
 
 # ---------------------------------------------------------------- Codex
 
 def codex_sessions(roots: list[str]) -> list[Path]:
-    """This project's Codex sessions: rollouts whose session_meta cwd is inside a project folder."""
+    """This project's Codex sessions: rollouts whose session_meta working folder the project owns."""
     sessions = codex_root() / "sessions"
     candidates = sorted(sessions.glob("**/rollout-*.jsonl")) if sessions.is_dir() else []
     candidates += [p for p in queued_paths() if p.name.startswith("rollout-")]
-    return [p for p in dict.fromkeys(candidates) if inside(_codex_cwd(p), roots)]
+    return [p for p in dict.fromkeys(candidates) if owns(_codex_cwd(p), roots)]
 
 
 def _codex_cwd(path: Path) -> str | None:
@@ -217,10 +244,14 @@ def design_files(folder: Path) -> list[Path]:
 
 
 def discover(roots: list[str], folder: Path) -> list[Source]:
-    """Every source file of this project (conversations are read as turns later, and only when needed)."""
-    found = [Source("claude-transcript", p) for p in claude_transcripts(roots)]
-    found += [Source("codex-session", p) for p in codex_sessions(roots)]
-    found += [Source("memory", p) for p in claude_memory(roots)]
-    found += [Source("doc", p) for p in instruction_files(folder)]
-    found += [Source("openspec", p) for p in design_files(folder)]
+    """Every source file of this project (conversations are read as turns later, and only when needed).
+
+    Conversations and memory files are keyed by their file name (a session id, or a memory file of this project);
+    files in the project by their path inside it.
+    """
+    found = [Source("claude-transcript", p, p.name) for p in claude_transcripts(roots)]
+    found += [Source("codex-session", p, p.name) for p in codex_sessions(roots)]
+    found += [Source("memory", p, f"memory/{p.name}") for p in claude_memory(roots)]
+    found += [Source("doc", p, p.relative_to(folder).as_posix()) for p in instruction_files(folder)]
+    found += [Source("openspec", p, p.relative_to(folder).as_posix()) for p in design_files(folder)]
     return found

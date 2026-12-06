@@ -14,7 +14,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import base, ids, registry, render
+from dmem import base, events, ids, registry, render
 
 VERSION: Final[int] = 1
 BRIEF_LINES: Final[int] = 5
@@ -33,13 +33,47 @@ def brief_path(project_id: str) -> Path:
 
 def refresh(registry_conn: sqlite3.Connection, commons_conn: sqlite3.Connection,
             own_conn: sqlite3.Connection | None, project: dict[str, Any] | None) -> None:
-    """Rewrite the index and, when the session has a project store, that project's brief. Never raises."""
+    """Rewrite the index (unless a newer snapshot is already there) and, when the session has a project store,
+    that project's brief. Never raises."""
     try:
-        _write(cache_dir() / "index.json", index(registry_conn, commons_conn))
+        fresh = index(registry_conn, commons_conn)
+        if fresh["registry_seq"] >= _seq_on_disk():
+            _write(cache_dir() / "index.json", fresh)
         if own_conn is not None and project is not None:
-            _write(brief_path(project["id"]), brief(own_conn, project))
+            _write(brief_path(project["id"]), _snapshot(own_conn, project))
     except (OSError, sqlite3.Error, ValueError):
         pass                                      # the caches are a convenience; the command goes on
+
+
+def _snapshot(own_conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
+    """The brief read in one read transaction, so a decision committed meanwhile by another session is either
+    wholly in it or wholly out (joins the caller's transaction when there is one)."""
+    if own_conn.in_transaction:
+        return brief(own_conn, project)
+    own_conn.execute("BEGIN")
+    try:
+        return brief(own_conn, project)
+    finally:
+        own_conn.execute("COMMIT")
+
+
+def _seq_on_disk() -> int:
+    """The registry sequence number of the index on disk (0 when there is none or it cannot be read)."""
+    try:
+        value = json.loads((cache_dir() / "index.json").read_text(encoding="utf-8")).get("registry_seq", 0)
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return value if isinstance(value, int) else 0
+
+
+def withdraw_index() -> None:
+    """Delete the index before a change that withdraws shared data (sharing turned off), so no hook can read the
+    old one afterwards; the change then writes a new one.
+
+    Raises:
+        OSError: the index exists and could not be deleted (the change must not go ahead).
+    """
+    (cache_dir() / "index.json").unlink(missing_ok=True)
 
 
 def clear() -> None:
@@ -56,16 +90,21 @@ def _write(path: Path, data: dict[str, Any]) -> None:
 
 
 def index(registry_conn: sqlite3.Connection, commons_conn: sqlite3.Connection) -> dict[str, Any]:
-    """Projects (name, sharing, git root commits, folders) and the commons' accepted topic counts by project."""
-    projects = {p["id"]: {"name": p["name"], "sharing": p["sharing"], "roots": p["roots"],
+    """What the hooks need to tell a folder's project by the same rule as the commands (`dmem.identity`): each
+    project's name, sharing, identity and folders, the project last seen at each folder, and the commons' accepted
+    topic counts by project. `registry_seq` orders snapshots, so an older one never replaces a newer one."""
+    projects = {p["id"]: {"name": p["name"], "sharing": p["sharing"], "roots": p["roots"], "remote": p["remote"],
+                          "strength": p["strength"],
                           "paths": [row["path"] for row in registry.paths(registry_conn, p["id"])]}
                 for p in registry.projects(registry_conn)}
+    owners = {path: registry.by_path(registry_conn, path) for project in projects.values() for path in project["paths"]}
     shared: dict[str, dict[str, int]] = {}
     for key, project_id, count in commons_conn.execute("""SELECT et.topic_key, e.project_id, COUNT(*)
             FROM entry_topics et JOIN entries e ON e.id = et.entry_id WHERE e.status = 'accepted'
             GROUP BY et.topic_key, e.project_id"""):
         shared.setdefault(key, {})[project_id] = count
-    return {"version": VERSION, "projects": projects, "shared_topics": shared}
+    return {"version": VERSION, "registry_seq": (events.last(registry_conn) or (0, ""))[0], "projects": projects,
+            "owners": owners, "shared_topics": shared}
 
 
 def brief(own_conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:

@@ -29,7 +29,9 @@ arguments give status 2.
   nothing. Links are better given in `links` when recording; this is for connections noticed later.
 
 - `dmem confirm 7F3K 9Q2M` marks unreviewed decisions (such as harvested ones) as reviewed; the history keeps the
-  confirmation. A wrong decision is retracted instead.
+  confirmation. It is all or nothing: if any id is unknown, nothing is confirmed. A wrong decision is retracted
+  instead. A `supersedes` link from an unreviewed decision takes effect only when that decision is confirmed, so
+  the decision it replaces stays in effect until then, and stays in effect if the unreviewed one is retracted.
 
 Ids can be shortened to any unique ending of four or more characters (`7F3K` for `D-01JF…7F3K`).
 
@@ -48,8 +50,10 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem check -` takes a draft decision (the JSON `dmem record` takes; only one of `title`, `problem` or `decision`
   is needed) and stores nothing. It lists the accepted decisions closest to it, best first (`--budget 5` by
   default), each with a `match`: `score` from 0 to 1, `same_problem` (the same problem statement), `text` (word
-  match relative to the best), `topics` (topic overlap, parents counted at half weight) and `shared_topics`. It
-  gives evidence, not a verdict: the agent reads the close ones with `dmem show` before recording.
+  match relative to the best), `topics` (topic overlap, parents counted at half weight) and `shared_topics`.
+  Decisions on the same problem (statements equal after case and spacing) are always looked up and listed first,
+  so the budget never drops one. It gives evidence, not a verdict: the agent reads the close ones with `dmem show`
+  before recording.
 - `dmem topics` lists the topic keys this project can see (its own and the shared tech ones), with the number of
   accepted decisions under each; `--prefix area-a` keeps only `area-a` and the topics below it. Reuse a listed key
   rather than inventing a near-duplicate.
@@ -76,8 +80,10 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem backup` copies every store into a dated folder under `backups/` (the newest 10 are kept).
 - `dmem restore backups/20261201T090000Z --project alpha` restores one project's store; a safety backup is taken
   first. Without `--project` it restores every store, and the live stores become exactly the backup's set: a
-  project store the backup does not have is removed (it stays in the safety backup). If a copy fails, the safety
-  backup is put back. If a restore is stopped partway, restore the safety backup to get the previous state.
+  project store the backup does not have is removed (it stays in the safety backup). A full restore first checks
+  the backup's `manifest.json`: the folder must hold exactly the stores it lists, each of the kind listed, and its
+  registry must know every project store in it; otherwise nothing changes. A backup folder without a manifest (made
+  by an earlier version) restores single projects only. If a copy fails, the safety backup is put back. If a restore is stopped partway, restore the safety backup to get the previous state.
 - `dmem rebuild` rebuilds this project's derived tables from its events; `dmem rebuild --all` rebuilds every project
   and the shared store.
 
@@ -94,17 +100,26 @@ cuts them into windows; the agent (with the `harvest-decisions` skill) decides w
 - `dmem harvest ingest -` takes `{"windows": [ids read], "drafts": [decision drafts]}`: it records the drafts as
   unreviewed (all or nothing), skips a draft whose `source.hash` is already recorded (listed under `repeats`), and
   marks the windows done so they are not handed out again.
+- Ingest checks repeats, records the drafts and marks the windows done in one transaction, so two drafts with one
+  source store one, and a retried or concurrent ingest never records a window twice.
 - Sources, only those of the current project: Claude Code transcripts (under `CLAUDE_CONFIG_DIR`, default
-  `~/.claude`) and Codex sessions (under `CODEX_HOME`, default `~/.codex`) whose working folder is inside the
-  project, the sessions queued by the hooks, the project's agent memory files, its `CLAUDE.md`, `CLAUDE.local.md`
-  and `AGENTS.md` (by section), and its OpenSpec `design.md` files (by `###` heading).
-- `harvest/state.json` in the data home remembers the windows handled and the files with nothing left, so a later
-  run reads only what is new. Window text is never stored.
+  `~/.claude`) and Codex sessions (under `CODEX_HOME`, default `~/.codex`) whose recorded working folder is one of
+  the project's folders or below one with no other git checkout in between, the sessions queued by the hooks, the
+  project's agent memory files, its `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` (by section), and its OpenSpec
+  `design.md` files (by `###` heading). A transcript that records no working folder is left out, and an agent memory
+  folder counts only when its transcripts show it is this project's (a folder name alone is not proof).
+- The project's own store remembers the windows handled and the files with nothing left, so a later run reads only
+  what is new. Window ids do not depend on where the project's folder is, so a moved project keeps its progress.
+  Window text is never stored.
 
 ## Hooks and caches
 
-The plugin's hooks run a small script with the first `python3` on the path (3.9 or newer). The script reads only
-cache files and never opens a store, and it prints nothing when it has nothing useful to say:
+The plugin's hooks run a small script with the first `python3` on the path (3.9 or newer). Codex runs a plugin's
+bundled hooks only after the user trusts them, so a Codex user trusts the dmem hooks once after installing; Claude
+Code runs them once the plugin is enabled. The script reads only cache files and never opens a store. It tells the
+session's project by the same rule as the commands (git root commits and `origin`, else the exact folder) and prints
+nothing when that rule finds no project or could give the folder to several; it also prints nothing when it has
+nothing useful to say:
 
 - **Session start:** a brief of at most 8 lines: the project, how many decisions it has, the 5 most recent, and a
   line naming the two skills.
@@ -121,9 +136,12 @@ any time.
 ## Pruning and tidying
 
 - `dmem prune --status retracted` lists the decisions that would be removed for good (also by id, `--before DATE`,
-  `--topic T` and `--unreviewed-only`, combined); nothing changes without `--apply`. With `--apply` a backup is taken
-  first, the decisions and every link to them are removed from the project's event log and from the shared store,
-  and one `store.pruned` event records only the ids and filters. The backup still holds them: delete that backup
+  `--topic T` and `--unreviewed-only`, combined); nothing changes without `--apply`. `--apply` removes only the
+  decisions named by id (those approved from the dry run), each still matching any filter given: `dmem prune D-4HXA
+  D-9Q2M --status retracted --apply`. If one no longer matches, nothing changes. A backup is taken first; then, in one
+  transaction that holds the project's store so no other session can write meanwhile, the decisions leave the shared
+  store, they and every link to them are removed from the project's event log, and one `store.pruned` event records
+  only the ids and filters. The backup still holds them: delete that backup
   folder to remove them completely. A decision that replaced one that is kept cannot be pruned alone.
 - `dmem topics merge logs logging` moves every decision of this project from `logs` (and the topics below it) to
   `logging`, one edit each.
@@ -135,9 +153,11 @@ any time.
 - `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely, from that
   moment on; `dmem project set alpha sharing tech` shares its technology decisions again.
 - `dmem project refresh` checks every project's folder: a moved git checkout found near the known folders (or under
-  `--roots DIR`) is linked, and a missing one is reported; decisions are always kept.
-- `dmem project link ../new-place --to alpha` adds a folder to a project by hand; a folder of another project is
-  refused.
+  `--roots DIR`) is linked when the identity rule gives it to that project (same history and `origin`, so a fork is
+  never taken for it), and a missing one is reported; decisions are always kept.
+- `dmem project link ../new-place --to alpha` adds a folder to a project by hand. It is refused for a folder of
+  another project, and for a folder the commands would not give to that project (a fork, another history, or a
+  folder outside git for a git project), since commands there would not use it.
 - A repository and its fork are separate projects (their `origin` differs). A checkout of the same history without
   an `origin` joins the project it was last seen in; if it could belong to several, the command stops and asks for
   `git remote add origin URL`.
@@ -147,6 +167,11 @@ any time.
 Each project has its own store. Business and project-specific decisions (`scope: project`) never leave it. Technology
 decisions (`scope: tech`) of projects that share are copied into a separate shared store, without thread names,
 sources or people, and only that store is read when another project looks across.
+
+dmem sends nothing anywhere and calls no model or network service. Its output (hook lines, command output, harvest
+windows) goes to the agent session that runs it, which is governed by that agent host's own data handling: that is
+the trust boundary. Output therefore holds only the current project's decisions and the shared technology entries,
+harvest windows are redacted, and the hooks print nothing when the project of a folder cannot be told for certain.
 
 Items from another project are labelled. Each carries `"origin": "other-project"`, its `project` name and
 `"direction_of_use": "only for tech and reasoning reference"`. A response that holds any of them also carries, once:

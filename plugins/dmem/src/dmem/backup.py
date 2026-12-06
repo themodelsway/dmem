@@ -3,6 +3,11 @@
   backups/<UTC timestamp>/registry.sqlite
   backups/<UTC timestamp>/commons/store.sqlite
   backups/<UTC timestamp>/projects/<project id>/store.sqlite
+  backups/<UTC timestamp>/manifest.json     every file with its store kind, written last
+
+The project stores are copied before the registry, so every project store in a backup is registered in it. A full
+restore checks that the folder holds exactly the files its manifest lists, each of the kind listed and every project
+registered, before it changes anything; a folder without a manifest can only restore single projects.
 
 Restore always takes a safety backup first, copies into the live files page by page (other sessions simply wait),
 and then rebuilds the commons. A full restore makes the live stores exactly the backup's set: a project store the
@@ -12,6 +17,7 @@ back, so the stores are never left part old, part new. Only the newest `backups_
 from __future__ import annotations
 
 import contextlib
+import json
 import shutil
 import sqlite3
 import time
@@ -21,6 +27,9 @@ from typing import Any, Final
 from dmem import base, config, operations, stores
 from dmem.base import ToolError, hide_home
 
+MANIFEST: Final[str] = "manifest.json"
+REQUIRED_TABLES: Final[dict[str, tuple[str, ...]]] = {"registry": ("events", "projects", "paths"),
+                                                      "commons": ("entries",), "project": ("events", "decisions")}
 BUSY_CODES: Final[frozenset[int]] = frozenset({sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
 
 
@@ -83,22 +92,32 @@ def backup(label: str = "") -> dict[str, Any]:
 
 
 def _backup_into(folder: Path) -> Path:
-    """Copy every live store into `folder` (removed again when a copy fails); return the folder.
+    """Copy every live store into `folder`, project stores first and the registry last, then write the manifest
+    (the folder is removed again when a copy fails); return the folder.
 
     Raises:
         ToolError: a store was busy for too long or could not be copied.
     """
+    live = live_files()
+    order = sorted(live, key=lambda rel: (rel == "registry.sqlite", rel))
     try:
-        for rel, path in live_files().items():
+        for rel in order:
             target_path = folder / rel
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            with contextlib.closing(sqlite3.connect(path, timeout=stores.BUSY_TIMEOUT_MS / 1000)) as source, \
+            with contextlib.closing(sqlite3.connect(live[rel], timeout=stores.BUSY_TIMEOUT_MS / 1000)) as source, \
                     contextlib.closing(sqlite3.connect(target_path)) as target:
                 copy_database(source, target)
+        manifest = {"version": 1, "files": {rel: kind_of(rel) for rel in order}}
+        (folder / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True), encoding="utf-8")
     except (OSError, sqlite3.Error) as exc:
         shutil.rmtree(folder, ignore_errors=True)
         raise ToolError(f"Backup failed ({exc}); nothing was kept.") from exc
     return folder
+
+
+def kind_of(rel: str) -> str:
+    """The store kind of a file in a backup, from its relative path."""
+    return "registry" if rel == "registry.sqlite" else "commons" if rel.startswith("commons/") else "project"
 
 
 def prune(keep: int) -> list[str]:
@@ -125,15 +144,46 @@ def _backup_files(folder: Path) -> dict[str, Path]:
     return files
 
 
-def _check(path: Path) -> None:
-    """Fail unless the backed-up file passes SQLite's integrity check."""
+def _check(path: Path, kind: str) -> None:
+    """Fail unless the backed-up file passes SQLite's integrity check and holds a store of `kind`."""
     try:
         with contextlib.closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as conn:
             result = conn.execute("PRAGMA quick_check").fetchone()[0]
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     except sqlite3.DatabaseError as exc:
-        result = str(exc)
+        result, tables = str(exc), set()
     if result != "ok":
         raise ToolError(f"{hide_home(str(path))} in the backup is damaged ({result}); nothing was changed.")
+    if not set(REQUIRED_TABLES[kind]) <= tables:
+        raise ToolError(f"{hide_home(str(path))} in the backup is not a {kind} store; nothing was changed.")
+
+
+def _check_full(folder: Path, files: dict[str, Path]) -> None:
+    """Fail unless the folder is a complete backup: a manifest that lists exactly its files, and a registry that
+    knows every project store in it.
+
+    Raises:
+        ToolError: naming what is missing or extra; nothing is changed then.
+    """
+    shown = hide_home(str(folder))
+    try:
+        listed = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ToolError(f"{shown} has no readable list of its stores, so it cannot be checked as a full backup; "
+                        "restore single projects from it with --project. Nothing was changed.") from exc
+    missing, extra = sorted(set(listed) - set(files)), sorted(set(files) - set(listed))
+    if missing or extra or "registry.sqlite" not in files:
+        detail = "; ".join(filter(None, [f"missing {', '.join(missing)}" if missing else "",
+                                         f"not listed {', '.join(extra)}" if extra else ""])) or "no registry"
+        raise ToolError(f"{shown} is not a complete backup ({detail}); nothing was changed.")
+    for rel, path in files.items():
+        _check(path, listed[rel])
+    with contextlib.closing(sqlite3.connect(f"file:{files['registry.sqlite']}?mode=ro", uri=True)) as conn:
+        registered = {r[0] for r in conn.execute("SELECT id FROM projects")}
+    unknown = sorted(rel for rel in files if kind_of(rel) == "project" and rel.split("/")[1] not in registered)
+    if unknown:
+        raise ToolError(f"{shown} holds project stores its registry does not know ({', '.join(unknown)}); nothing "
+                        "was changed.")
 
 
 def restore(folder: Path, project_ref: str | None = None) -> dict[str, Any]:
@@ -151,8 +201,10 @@ def restore(folder: Path, project_ref: str | None = None) -> dict[str, Any]:
             raise ToolError(f"The backup has no store for project {project_ref}; nothing was changed.")
     elif "registry.sqlite" not in files:
         raise ToolError(f"{hide_home(str(folder))} holds no registry, so it is not a full backup; nothing was changed.")
-    for path in files.values():
-        _check(path)
+    else:
+        _check_full(folder, files)
+    for rel, path in files.items():
+        _check(path, kind_of(rel))
     safety = backup("before-restore")
     extra = [] if project_ref is not None else [rel for rel in live_files() if rel.startswith("projects/") and rel not in files]
     try:

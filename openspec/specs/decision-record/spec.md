@@ -7,7 +7,7 @@ Define what a decision is: a small, self-contained record in the shape of a Nyga
 ## Requirements
 
 ### Requirement: Link recorded decisions
-`dmem link ID` with exactly one of `--supersedes OTHER`, `--depends-on OTHER` or `--reaffirms OTHER` SHALL link two recorded decisions. The rules SHALL match links at record time: same project, target not retracted, and a supersede makes the target `superseded` and closes its `valid_until` at the time of ID. A decision SHALL NOT link to itself, and a link that already exists SHALL NOT be added twice.
+`dmem link ID` with exactly one of `--supersedes OTHER`, `--depends-on OTHER` or `--reaffirms OTHER` SHALL link two recorded decisions. The rules SHALL match links at record time: same project, target not retracted, and a supersede makes the target `superseded` and closes its `valid_until` at the time of ID (from an unreviewed ID, once ID is confirmed). A decision SHALL NOT link to itself, and a link that already exists SHALL NOT be added twice.
 
 #### Scenario: Supersede after recording
 - **WHEN** decisions 7F3K and 9Q2M of one project exist and `dmem link 9Q2M --supersedes 7F3K` is run
@@ -138,7 +138,7 @@ A decision SHALL hold only its own summary fields and a source pointer (`kind`, 
 - **THEN** nothing is stored and stderr says `excerpt is not a decision field`
 
 ### Requirement: Links at record time
-A draft MAY carry `links` of kind `supersedes`, `depends_on` or `reaffirms`, each pointing at an existing, non-retracted decision of the same project. A `supersedes` link SHALL make the target `superseded` and close its `valid_until`.
+A draft MAY carry `links` of kind `supersedes`, `depends_on` or `reaffirms`, each pointing at an existing, non-retracted decision of the same project. A `supersedes` link SHALL make the target `superseded` and close its `valid_until`; from an unreviewed decision it does so only when that decision is confirmed (harvest).
 
 #### Scenario: Supersede an earlier decision
 - **WHEN** a draft has `links: [{kind: supersedes, to: D-…7F3K}]`
@@ -178,8 +178,12 @@ A draft MAY carry `links` of kind `supersedes`, `depends_on` or `reaffirms`, eac
 - **THEN** `dmem recall` no longer lists it, and `dmem recall --status any` does
 
 ### Requirement: Confirm reviewed decisions
-`dmem confirm ID…` SHALL set `review` to `confirmed` for each unreviewed decision of this project, through a `decision.confirmed` event that adds a history line. A decision already confirmed SHALL be left as it is, and the command reports that.
+`dmem confirm ID…` SHALL set `review` to `confirmed` for each unreviewed decision of this project, through a `decision.confirmed` event that adds a history line, and SHALL apply the decision's waiting `supersedes` links. It SHALL resolve every id before writing and confirm them in one transaction: when any id is unknown, nothing is confirmed and each unknown id is named. A decision already confirmed SHALL be left as it is, and the command reports that.
 
 #### Scenario: Confirm a harvested decision
 - **WHEN** an unreviewed decision is confirmed
 - **THEN** its `review` is `confirmed`, its history lists the confirmation, and listings drop the unreviewed marker
+
+#### Scenario: One unknown id
+- **WHEN** `dmem confirm VALID UNKNOWN` runs
+- **THEN** the exit status is 1, stderr names UNKNOWN, and VALID is still unreviewed

@@ -83,8 +83,33 @@ Each project's store SHALL record the last event projected into the commons, and
 - **THEN** the next `dmem` command run in project A adds the missing commons entry
 
 #### Scenario: Another session's change during a projection
-- **WHEN** session 1 is projecting its change in project A, and session 2 commits a scope change in A and stops before projecting it
-- **THEN** the projection marker stays before session 2's event, and the next command in A removes the entry
+- **WHEN** session 1 is catching up project A's projection and session 2 tries to change a decision of A
+- **THEN** session 2 waits until the catch-up has finished (a catch-up holds A's store), so the marker never covers its change
+
+### Requirement: Withdrawal fails closed
+A change that can withdraw a decision from the commons or change what it shows there (an edit, a retraction, a prune) SHALL remove the decision's commons entry before the change commits. A command that catches up project A SHALL also project A again in full when the commons holds a different number of A's entries than A shares. So an interruption at any point leaves a withdrawn decision missing from the commons, never visible to another project, and the next command in A restores whatever is still shareable.
+
+#### Scenario: Stopped after a scope change committed
+- **WHEN** a `tech` decision of project A is edited to `project` scope and the process stops before updating the commons
+- **THEN** a command in project B never shows the decision, and the next command in A leaves it out
+
+#### Scenario: Stopped before the change committed
+- **WHEN** the same edit fails after the entry was removed and before the change was stored
+- **THEN** the decision is still `tech`, and the next command in A puts its entry back
+
+### Requirement: Shared links follow visibility
+When a decision becomes shareable or stops being shareable, the commons entries of the decisions linking to it SHALL be projected again, so a shared card lists a link exactly when both ends are shareable.
+
+#### Scenario: Dependency made shareable later
+- **WHEN** a `tech` decision depends on a `project`-scope decision of the same project, and that dependency is then edited to `tech`
+- **THEN** the shared card of the first decision lists the dependency
+
+### Requirement: Trust boundary
+dmem SHALL NOT send, sync or upload any data, and SHALL NOT call a model or a network service. Everything it prints (hook output, command output, harvest windows) goes to the agent session the user runs, which treats it like any file it reads and is governed by that agent host's own data handling. Within that boundary, dmem SHALL print only the current project's decisions and the commons entries visible to it, SHALL redact secrets from harvest windows, SHALL have the harvest skill ask before a first harvest reads a project's history, and the hooks SHALL print nothing when the project of a folder cannot be told for certain.
+
+#### Scenario: Docs state the boundary
+- **WHEN** the plugin README and the command reference are read
+- **THEN** both say that dmem sends nothing anywhere and that its output goes to the agent session, under the agent host's own data handling
 
 ### Requirement: Reads catch up without waiting
 A command that only reads SHALL catch its project's projection up only when it can do so without waiting for another session's lock. Otherwise it SHALL answer without catching up and leave that to a later command.

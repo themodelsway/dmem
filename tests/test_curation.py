@@ -3,21 +3,14 @@ import shutil
 import sqlite3
 import subprocess
 import unittest
+from unittest import mock
 
 from dmem import base, curation, stores
 from tests.cli.support import CliCase
 from tests.hooks.support import run_hook
+from tests.support import git_checkout
 
 PHRASE = "zebra-crossing-phrase"
-
-
-def git_checkout(folder):
-    """A git repository with one commit in `folder`."""
-    folder.mkdir(parents=True, exist_ok=True)
-    for argv in (["init", "-q"], ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q",
-                                  "--allow-empty", "-m", "start"]):
-        subprocess.run(["git", "-C", str(folder), *argv], check=True, capture_output=True)
-    return folder
 
 
 class PruneTests(CliCase):
@@ -96,6 +89,64 @@ class PruneTests(CliCase):
         self.assertEqual(self.json_of("prune", "--unreviewed-only", "--cwd", self.a)["items"], [])
 
 
+class PruneSafetyTests(CliCase):
+    def retracted(self, title):
+        item = self.record(self.a, title=title)
+        self.dmem("retract", item["short"], "--cwd", self.a)
+        return item
+
+    def test_apply_needs_the_approved_ids(self):
+        self.retracted("Wrong")
+        code, _, err = self.dmem("prune", "--status", "retracted", "--apply", "--cwd", self.a)
+        self.assertEqual(code, 1)
+        self.assertIn("give their ids from the dry run", err)
+        self.assertEqual(len(self.json_of("prune", "--status", "retracted", "--cwd", self.a)["items"]), 1)
+
+    def test_a_decision_retracted_after_the_dry_run_is_kept(self):
+        first = self.retracted("First wrong")
+        previewed = [i["id"] for i in self.json_of("prune", "--status", "retracted", "--cwd", self.a)["items"]]
+        second = self.retracted("Second wrong")
+        out = self.json_of("prune", *previewed, "--status", "retracted", "--apply", "--cwd", self.a)
+        self.assertEqual([i["id"] for i in out["items"]], [first["id"]])
+        self.assertEqual(self.json_of("show", second["id"], "--cwd", self.a)["items"][0]["status"], "retracted")
+
+    def test_an_approved_id_that_no_longer_matches_is_refused(self):
+        item = self.record(self.a, title="Was retracted")
+        self.dmem("retract", item["short"], "--cwd", self.a)
+        self.json_of("prune", "--status", "retracted", "--cwd", self.a)
+        code, _, err = self.dmem("prune", item["id"], "--status", "accepted", "--apply", "--cwd", self.a)
+        self.assertEqual(code, 1)
+        self.assertIn("no longer match", err)
+        self.assertEqual(self.json_of("show", item["id"], "--cwd", self.a)["items"][0]["status"], "retracted")
+
+    def test_a_write_committed_while_the_prune_runs_is_kept(self):
+        gone = self.retracted("Wrong")
+        real_backup = curation.backup.backup
+
+        def backup_then_write(label=""):
+            taken = real_backup(label)
+            self.record(self.a, title="Written meanwhile")
+            return taken
+
+        with mock.patch.object(curation.backup, "backup", backup_then_write):
+            self.json_of("prune", gone["id"], "--apply", "--cwd", self.a)
+        titles = [i["title"] for i in self.json_of("recall", "--cwd", self.a)["items"]]
+        self.assertIn("Written meanwhile", titles)
+        self.assertEqual(self.dmem("show", gone["id"], "--cwd", self.a)[0], 1)
+
+    def test_no_temporary_store_is_left(self):
+        gone = self.retracted("Wrong")
+        self.json_of("prune", gone["id"], "--apply", "--cwd", self.a)
+        self.assertEqual(list(base.projects_dir().glob("*/prune*")), [])
+
+    def test_the_log_is_append_only_again_afterwards(self):
+        gone = self.retracted("Wrong")
+        self.json_of("prune", gone["id"], "--apply", "--cwd", self.a)
+        project_id = self.json_of("recall", "--cwd", self.a)["project"]["id"]
+        with sqlite3.connect(base.project_store_path(project_id)) as conn, self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("DELETE FROM events")
+
+
 class MovedFolderTests(CliCase):
     def setUp(self):
         super().setUp()
@@ -132,6 +183,35 @@ class MovedFolderTests(CliCase):
         other.mkdir()
         self.json_of("project", "link", other, "--to", "alpha")
         self.assertEqual(self.json_of("recall", "--cwd", other)["project"]["name"], "alpha")
+
+    def test_refresh_never_takes_a_fork_for_the_moved_checkout(self):
+        repo = git_checkout(self.home / "work" / "zeta", origin="https://example.invalid/team/zeta.git")
+        self.record(repo)
+        fork = self.home / "work" / "zeta-fork"
+        subprocess.run(["git", "clone", "-q", str(repo), str(fork)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(fork), "remote", "set-url", "origin", "https://example.invalid/me/zeta.git"],
+                       check=True, capture_output=True)
+        repo.rename(self.home / "zeta-far-away")
+        out = self.json_of("project", "refresh", "--roots", self.home / "work")
+        self.assertEqual({i["project"]: i["status"] for i in out["items"]}["zeta"], "missing")
+
+    def test_link_refuses_a_plain_folder_for_a_git_project(self):
+        repo = git_checkout(self.home / "work" / "eta")
+        self.record(repo)
+        plain = self.home / "work" / "eta-notes"
+        plain.mkdir()
+        code, _, err = self.dmem("project", "link", plain, "--to", "eta")
+        self.assertEqual(code, 1)
+        self.assertIn("is not a checkout of project eta", err)
+
+    def test_link_refuses_a_fork_of_the_project(self):
+        repo = git_checkout(self.home / "work" / "theta", origin="https://example.invalid/team/theta.git")
+        self.record(repo)
+        fork = self.home / "work" / "theta-fork"
+        subprocess.run(["git", "clone", "-q", str(repo), str(fork)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(fork), "remote", "set-url", "origin", "https://example.invalid/me/theta.git"],
+                       check=True, capture_output=True)
+        self.assertEqual(self.dmem("project", "link", fork, "--to", "theta")[0], 1)
 
     def test_hook_recognises_a_new_checkout_of_a_known_repository(self):
         repo = git_checkout(self.home / "work" / "epsilon")

@@ -12,6 +12,7 @@ pointers on prompts) work; installers come in a later release.
 
 - Everything stays on your computer, under `~/.dmem` (or the folder named by `DMEM_HOME`).
 - Each project has its own store file. Business and project-specific decisions never leave it.
+- dmem sends nothing anywhere and calls no model; what it prints goes only to the agent session you run.
 - Technology decisions from projects that share them are copied into a separate shared store, without branch names,
   sources or people, so other projects can learn from them. A project can turn sharing off.
 - Every change is kept as an append-only event, so decisions are superseded or retracted, never silently rewritten.

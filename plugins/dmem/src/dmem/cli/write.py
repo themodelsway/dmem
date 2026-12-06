@@ -49,7 +49,7 @@ def cmd_link(args: argparse.Namespace) -> None:
 
 def cmd_confirm(args: argparse.Namespace) -> None:
     """Mark unreviewed decisions (such as harvested ones) as reviewed."""
-    changed = [operations.confirm(shared.folder(args), id_text) for id_text in dict.fromkeys(args.ids)]
+    changed = operations.confirm_all(shared.folder(args), args.ids)
     same = [row["id"] for row, did in changed if not did]
     extra = {"note": f"Already confirmed: {', '.join(same)}."} if same else {}
     _respond(args, "confirm", [row["id"] for row, _ in changed], **extra)

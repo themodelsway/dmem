@@ -8,8 +8,8 @@ import time
 import unittest
 
 from tests.cli.support import CliCase
-from tests.hooks.support import HOOK, run_hook
-from tests.support import PLUGIN_ROOT
+from tests.hooks.support import HOOK, IDENTITY, run_hook
+from tests.support import PLUGIN_ROOT, needs_git
 
 
 class SessionStartTests(CliCase):
@@ -25,11 +25,56 @@ class SessionStartTests(CliCase):
         self.assertIn("recall-decisions", lines[-1])
         self.assertIn("capture-decision", lines[-1])
 
-    def test_a_folder_inside_the_project_finds_it(self):
-        self.record(self.a)
-        inner = self.a / "src" / "deep"
+    def test_a_folder_inside_the_projects_checkout_finds_it(self):
+        repo = needs_git(self, self.home / "work" / "gamma")
+        self.record(repo)
+        inner = repo / "src" / "deep"
         inner.mkdir(parents=True)
-        self.assertIn("alpha", run_hook("session-start", {"cwd": str(inner)}, self.home).stdout)
+        self.assertIn("gamma", run_hook("session-start", {"cwd": str(inner)}, self.home).stdout)
+
+
+class IdentityRuleTests(CliCase):
+    """The hook tells the project by the commands' own rule, and shows nothing when that rule finds none."""
+
+    def brief(self, folder) -> str:
+        return run_hook("session-start", {"cwd": str(folder)}, self.home).stdout
+
+    def test_a_fork_never_gets_the_upstreams_brief(self):
+        upstream = needs_git(self, self.home / "work" / "up", origin="https://example.invalid/team/up.git")
+        self.record(upstream, title="Upstream private choice", scope="project")
+        fork = self.home / "work" / "fork"
+        subprocess.run(["git", "clone", "-q", str(upstream), str(fork)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(fork), "remote", "set-url", "origin", "https://example.invalid/me/up.git"],
+                       check=True, capture_output=True)
+        self.assertEqual(self.json_of("recall", "--cwd", fork)["items"], [])
+        self.assertEqual(self.brief(fork), "")
+
+    def test_a_nested_repository_never_gets_its_parent_folders_brief(self):
+        self.record(self.a, title="Parent folder choice")
+        nested = needs_git(self, self.a / "vendor" / "lib")
+        self.assertIn("alpha", self.brief(self.a))
+        self.assertEqual(self.brief(nested), "")
+
+    def test_a_subfolder_of_a_plain_folder_is_not_that_project(self):
+        self.record(self.a)
+        inner = self.a / "notes"
+        inner.mkdir()
+        self.assertEqual(self.json_of("recall", "--cwd", inner)["project"], None)
+        self.assertEqual(self.brief(inner), "")
+
+    def test_a_checkout_several_projects_could_claim_shows_nothing(self):
+        upstream = needs_git(self, self.home / "work" / "up", origin="https://example.invalid/team/up.git")
+        self.record(upstream)
+        fork = self.home / "work" / "fork"
+        subprocess.run(["git", "clone", "-q", str(upstream), str(fork)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(fork), "remote", "set-url", "origin", "https://example.invalid/me/up.git"],
+                       check=True, capture_output=True)
+        self.record(fork)
+        bare = self.home / "elsewhere" / "no-origin"
+        subprocess.run(["git", "clone", "-q", str(upstream), str(bare)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(bare), "remote", "remove", "origin"], check=True, capture_output=True)
+        self.assertEqual(self.dmem("recall", "--cwd", bare)[0], 1)
+        self.assertEqual(self.brief(bare), "")
 
     def test_unknown_folder_prints_nothing(self):
         self.record(self.a)
@@ -115,11 +160,17 @@ class ScriptRuleTests(unittest.TestCase):
     def test_parses_as_python_3_9(self):
         ast.parse(HOOK.read_text(encoding="utf-8"), feature_version=(3, 9))
 
+    def test_the_identity_rule_it_loads_parses_as_python_3_9(self):
+        ast.parse(IDENTITY.read_text(encoding="utf-8"), feature_version=(3, 9))
+
     def test_imports_only_the_standard_library_and_never_a_store(self):
-        tree = ast.parse(HOOK.read_text(encoding="utf-8"))
-        names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-        self.assertEqual(names - {"__future__", "json", "os", "re", "subprocess", "sys", "datetime", "pathlib", "typing"}, set())
+        allowed = {"__future__", "json", "os", "re", "subprocess", "sys", "datetime", "pathlib", "typing", "importlib",
+                   "collections", "dataclasses"}
+        for script in (HOOK, IDENTITY):
+            tree = ast.parse(script.read_text(encoding="utf-8"))
+            names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+            names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+            self.assertEqual(names - allowed, set(), script.name)
 
     def test_system_python3_runs_it(self):
         python3 = shutil.which("python3")

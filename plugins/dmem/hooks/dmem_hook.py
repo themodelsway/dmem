@@ -2,15 +2,16 @@
 
 Run by the agent as `python3 dmem_hook.py session-start|user-prompt|session-end` with the hook's JSON on standard
 input. It uses only the standard library and runs on Python 3.9 or newer, so it needs no environment of its own. It
-reads only the cache files that `dmem` writes (and asks git for a checkout's root commit), never a store, prints nothing when it has nothing useful to say, and
-always exits 0.
+reads only the cache files that `dmem` writes, never a store. It tells the session's project by the commands' own
+identity rule (`src/dmem/identity.py`, which asks git for the checkout's root commits and `origin`) and shows nothing
+when that rule cannot tell. It prints nothing when it has nothing useful to say, and always exits 0.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,29 +36,38 @@ def read_json(path: Path) -> Any:
         return None
 
 
+def identity_rule() -> Any:
+    """The package's identity module (`src/dmem/identity.py` in this plugin), loaded by its path: the same rule the
+    commands use, without the package's environment."""
+    name = "dmem_identity"
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().parent.parent / "src" / "dmem" / "identity.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(name)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module                       # dataclasses look the module up while the class is made
+    spec.loader.exec_module(module)
+    return module
+
+
+def quick_git(args: list[str], cwd: Path) -> str | None:
+    """`git <args>` in `cwd` with a short timeout, so a hook stays fast."""
+    return identity_rule().run_git(args, cwd, timeout=2)
+
+
 def project_of(cwd: str, index: dict[str, Any]) -> str | None:
-    """The id of the project whose folder holds `cwd` (the nearest listed folder), else the project with the same git
-    root commit (a moved or new checkout), or None."""
-    owners = {path: pid for pid, p in index.get("projects", {}).items() for path in p.get("paths", [])}
-    folder = Path(os.path.realpath(cwd))
-    for candidate in (folder, *folder.parents):
-        if str(candidate) in owners:
-            return owners[str(candidate)]
-    roots = git_roots(str(folder))
-    for pid, project in index.get("projects", {}).items():
-        if roots and roots & set(project.get("roots") or []):
-            return pid
-    return None
-
-
-def git_roots(folder: str) -> set[str]:
-    """The root commits of the git checkout holding `folder` (empty when it is not one, or git is missing)."""
+    """The id of the project of `cwd` by the commands' own rule (git root commits and `origin`, else the exact
+    folder), or None when it belongs to no known project or the rule cannot tell which (then no brief is shown)."""
+    rule = identity_rule()
+    known = [{"id": pid, "roots": p.get("roots") or [], "remote": p.get("remote"), "strength": p.get("strength"),
+              "name": p.get("name")} for pid, p in index.get("projects", {}).items()]
+    found = rule.resolve(Path(cwd), quick_git, details=False)
     try:
-        found = subprocess.run(["git", "-C", folder, "rev-list", "--max-parents=0", "HEAD"], capture_output=True,
-                               text=True, timeout=2, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    return set(found.stdout.split()) if found.returncode == 0 else set()
+        return rule.match(found, known, index.get("owners", {}).get(found.folder))
+    except rule.Ambiguous:
+        return None
 
 
 def session_start(cwd: str, home: Path) -> list[str]:
