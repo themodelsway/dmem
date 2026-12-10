@@ -39,6 +39,11 @@ class PageTests(StoreCase):
             self.assertIn(label, script)
         self.assertNotRegex(script, r'"(You|Agent \+ you|Shareable)"')
 
+    def test_asks_in_its_own_dialog_never_the_browsers(self):
+        script = (server.STATIC / "app.js").read_text(encoding="utf-8")
+        self.assertNotRegex(script, r"(?<![\w.])(confirm|alert|prompt)\(", "native popups are unstyled and default to OK")
+        self.assertIn('data-dlg="keep" autofocus', script)
+
     def test_views_and_their_actions_are_named(self):
         script = (server.STATIC / "app.js").read_text(encoding="utf-8")
         for label in ('"Decisions"', '"To review"', '"Clean up"', '"In effect"', '"No longer in effect"', "Delete for good",

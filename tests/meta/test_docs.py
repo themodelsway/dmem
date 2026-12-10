@@ -7,7 +7,7 @@ import unittest
 from dmem.cli import main as cli
 from tests.support import PLUGIN_ROOT, REPO_ROOT
 
-DOCS = [REPO_ROOT / "README.md", REPO_ROOT / "AGENTS.md", *(REPO_ROOT / "docs").rglob("*.md"),
+DOCS = [REPO_ROOT / "README.md", REPO_ROOT / "AGENTS.md", PLUGIN_ROOT / "README.md", *(REPO_ROOT / "docs").rglob("*.md"),
         *(PLUGIN_ROOT / "skills").glob("*/SKILL.md")]
 SPAN = re.compile(r"`(dmem [^`]+)`")
 

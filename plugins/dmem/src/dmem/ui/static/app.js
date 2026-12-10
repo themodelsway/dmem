@@ -450,22 +450,40 @@ async function each(rows, action) {
   const verb = action === "confirm" ? "Confirmed" : "Retracted";
   notice(failed.length ? "error" : "info", `${verb} ${ok} of ${rows.length}.${failed.length ? " Not changed: " + failed.join("; ") + "." : ""}`); }
 
-// delete for good: ask first, in a dialog that names what goes and what stays
-let toDelete = [];
-function askDelete(rows) {
-  toDelete = rows;
-  const n = rows.length, live = rows.filter(r => r.draft.status === "accepted").length;
-  $("del").innerHTML = `<h2 id="del-title">Delete ${n === 1 ? "this decision" : `${n} decisions`} for good?</h2>
+// a change that cannot be taken back is asked first, in the page's own dialog, naming each decision it touches;
+// keeping them is the default (Return or Esc keeps them)
+let asked = null;
+function ask(rows, title, paragraphs, go, run) {
+  asked = { rows, run };
+  const n = rows.length;
+  $("del").innerHTML = `<h2 id="del-title">${esc(title)}</h2>
     <ul class="del-list">${rows.slice(0, 8).map(r => `<li><b>${esc(r.draft.title)}</b> <span>${esc(r.project)}, ${esc(r.draft.status)}</span></li>`).join("")}
-      ${n > 8 ? `<li class="muted">and ${n - 8} more</li>` : ""}</ul>
-    ${live ? `<p class="warn">${live === n ? (n === 1 ? "It is" : "They are") : `${live} of them are`} still in effect. To stop using a decision without losing it, deprecate or retract it instead.</p>` : ""}
-    <p>${n === 1 ? "It leaves" : "They leave"} the project's memory, its history and what other projects see, and cannot be brought back from this page. A backup is taken first and still holds ${n === 1 ? "it" : "them"} until newer backups replace it or you delete it.</p>
+      ${n > 8 ? `<li class="muted">and ${n - 8} more</li>` : ""}</ul>${paragraphs}
     <div class="buttons"><button type="button" data-dlg="keep" autofocus>Keep ${n === 1 ? "it" : "them"}</button>
-      <button type="button" class="danger solid" data-dlg="delete">Delete for good</button></div>`;
+      <button type="button" class="danger solid" data-dlg="go">${esc(go)}</button></div>`;
   $("del").showModal(); }
 
-async function deleteForGood() {
-  const rows = toDelete; toDelete = []; $("del").close();
+$("del").addEventListener("cancel", () => { asked = null; });   // Esc keeps them
+
+function answer(go) {
+  const was = asked; asked = null; $("del").close();
+  if (go && was) was.run(was.rows); }
+
+function askRetract(rows) {
+  const n = rows.length, one = n === 1;
+  ask(rows, one ? "Retract this decision?" : `Retract ${n} decisions?`,
+    `<p>Retract is for a decision recorded in error. ${one ? "It is" : "They are"} then hidden from listings and from what agents recall, and kept with ${one ? "its" : "their"} history; a retracted decision cannot be put back into effect. To mark one that applied but no longer does, deprecate it instead.</p>`,
+    "Retract", picked => one ? change(picked[0], "retract", {}) : each(picked, "retract")); }
+
+// delete for good: ask first, in a dialog that names what goes and what stays
+function askDelete(rows) {
+  const n = rows.length, live = rows.filter(r => r.draft.status === "accepted").length;
+  ask(rows, `Delete ${n === 1 ? "this decision" : `${n} decisions`} for good?`,
+    `${live ? `<p class="warn">${live === n ? (n === 1 ? "It is" : "They are") : `${live} of them are`} still in effect. To stop using a decision without losing it, deprecate or retract it instead.</p>` : ""}
+    <p>${n === 1 ? "It leaves" : "They leave"} the project's memory, its history and what other projects see, and cannot be brought back from this page. A backup is taken first and still holds ${n === 1 ? "it" : "them"} until newer backups replace it or you delete it.</p>`,
+    "Delete for good", deleteForGood); }
+
+async function deleteForGood(rows) {
   const [response, data] = await post("/api/prune", { items: rows.map(r => ({ project_id: r.draft.project_id, id: r.key, version: r.draft.version })) });
   state.picked.clear(); Object.assign(state, { editing: null, action: null, msg: null });
   await load(rows.some(r => r.id === state.sel) ? null : ROWS[state.sel] && ROWS[state.sel].key);
@@ -520,14 +538,14 @@ document.addEventListener("click", e => {
   const act = e.target.closest("[data-act]");
   if (act) { const r = ROWS[state.sel];
     if (act.dataset.act === "retract") {
-      if (confirm(`Retract “${r.draft.title}”? It is hidden from listings and recall, and kept in the history.`)) change(r, "retract", {});
+      askRetract([r]);
     } else if (act.dataset.act === "confirm") change(r, "confirm", {});
     else if (act.dataset.act === "delete") askDelete([r]);
     else { Object.assign(state, { action: act.dataset.act, editing: null, msg: null }); record(); }
     return; }
   const view = e.target.closest("[data-view]"); if (view) { go(view.dataset.view); return; }
   const dlg = e.target.closest("[data-dlg]");
-  if (dlg) { if (dlg.dataset.dlg === "delete") deleteForGood(); else { toDelete = []; $("del").close(); } return; }
+  if (dlg) { answer(dlg.dataset.dlg === "go"); return; }
   if (e.target.closest("[data-dismiss]")) { notice(); return; }
   const pick = e.target.closest("[data-pick]");
   if (pick) { if (pick.checked) state.picked.add(pick.dataset.pick); else state.picked.delete(pick.dataset.pick); bulk(filtered("")); return; }
@@ -538,7 +556,7 @@ document.addEventListener("click", e => {
     const picked = chosen(rows);
     if (many.dataset.bulk === "delete") askDelete(picked);
     else if (many.dataset.bulk === "confirm") each(picked, "confirm");
-    else if (many.dataset.bulk === "retract" && confirm(`Retract ${picked.length} decision${picked.length === 1 ? "" : "s"}? They are hidden from listings and recall, and kept in the history.`)) each(picked, "retract");
+    else if (many.dataset.bulk === "retract") askRetract(picked);
     return; }
   const tag = e.target.closest("[data-f]"); if (tag) { toggle(tag.dataset.f, tag.dataset.v); return; }
   const head = e.target.closest(".head"); if (head) { select(+head.dataset.id); return; }

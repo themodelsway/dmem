@@ -5,8 +5,11 @@ what was decided, why, in which context, and what it replaced. It brings the rel
 comes up, in the same project or, for technology decisions, in another one.
 
 Status: in development. The `dmem` command, four agent skills (recall before deciding, capture once settled with a
-check against earlier decisions, harvest past decisions, curate) and the session hooks (a brief at start, topic
-pointers on prompts) work; installers come in a later release.
+check against earlier decisions, harvest past decisions, curate), the session hooks (a brief at start, topic
+pointers on prompts) and a browser view (`dmem ui`) work; installers come in a later release.
+
+To start using it (load the plugin, then get decisions in as you work, from past work or by hand), see
+[Getting started](plugins/dmem/README.md#getting-started).
 
 ## How data is kept
 

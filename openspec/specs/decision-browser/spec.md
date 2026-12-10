@@ -145,7 +145,7 @@ Any editable field of a decision SHALL be changeable from its record. The change
 - **THEN** the title is unchanged and the page shows the length limit message
 
 ### Requirement: Lifecycle actions from the page
-A decision SHALL be deprecable with an optional note, retractable after a confirmation, and linkable as superseding, depending on or reaffirming another decision of the same project. An unreviewed decision SHALL be confirmable. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
+A decision SHALL be deprecable with an optional note, retractable after a confirmation in the page's own dialog (which names the decision, says a retracted decision cannot be put back into effect, and keeps it by default, never the browser's own confirmation box), and linkable as superseding, depending on or reaffirming another decision of the same project. An unreviewed decision SHALL be confirmable. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
 
 #### Scenario: Supersede from the page
 - **WHEN** decision 9Q2M is marked on the page as superseding 7F3K of the same project

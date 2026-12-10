@@ -24,20 +24,42 @@ and brings the relevant ones back when similar work comes up. This folder is the
   skills work either way). Claude Code runs them once the plugin is enabled.
 - Installers arrive in a later release.
 
-## Using it now
+## Getting started
+
+A new data home is empty: nothing appears in it, or in the browser, until decisions are recorded or harvested. A
+project shows up once it has its first decision.
+
+1. **Load the plugin.** In Claude Code, start it with `claude --plugin-dir <this folder>`, or add the repository as a
+   plugin marketplace (`/plugin marketplace add <repository folder>`) and install `dmem` from it. In Codex, add the
+   repository as a plugin marketplace (it carries `.agents/plugins/marketplace.json`), install `dmem`, and trust its
+   hooks when Codex lists them.
+2. **Set up the data home and your project.** From your project folder, run
+   `uv run --project <this folder> dmem init`. The skills also do this the first time they need it.
+3. **Get decisions in.** There are three ways:
+   - *As you work.* When a choice is settled in a session (a rule you state, an option you approve, an agreed plan),
+     the capture-decision skill records it and tells you in one line. Ask the agent to "record that decision" to do
+     it on purpose.
+   - *From past work.* Ask the agent to harvest this project's decisions. The harvest-decisions skill reads earlier
+     agent conversations, agent memory, instruction files and OpenSpec designs in the project, after asking you
+     first, and stores what it finds as unreviewed. Check those in the browser's **To review** view, or with
+     `dmem confirm` and `dmem retract`.
+   - *By hand.* Pipe one decision as JSON to `dmem record -` from the project folder:
+
+     ```
+     echo '{"title": "Use option A for sync", "problem": "How should records sync?",
+       "context": "Nodes drift apart when offline.", "decision": "Each node polls once a minute.",
+       "why": "Option B needs a server nobody runs.", "topics": ["area-a/item-a"], "scope": "tech",
+       "decided_by": "user"}' | uv run --project <this folder> dmem record -
+     ```
+4. **Look at them.** `uv run --project <this folder> dmem ui` opens every project's decisions in your browser:
+   **Decisions** to browse and correct them, **To review** for harvested ones, and **Clean up** to delete what you no
+   longer need for good. Agents find them the same way, through the recall-decisions skill.
 
 The skills run the command as `uv run --project <this folder> dmem ...` from your project folder, so no install step
 is needed yet. It needs [uv](https://docs.astral.sh/uv/), which installs the pinned Python (see `.python-version`)
 and the dependencies on first use; that first run may need the network once, and creates `.venv` and `uv.lock` in
-this folder. To use the command yourself, from this folder:
-
-```
-uv run dmem init          # creates the data folder, ~/.dmem
-uv run dmem --help        # every command
-```
-
-Run a command for another project folder with `--cwd DIR`. The commands are described in `docs/commands.md` in the
-repository.
+this folder. Run a command for another project folder with `--cwd DIR`; `dmem --help` lists every command, and
+`docs/commands.md` in the repository describes them.
 
 ## Privacy
 
