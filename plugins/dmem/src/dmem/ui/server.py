@@ -110,6 +110,7 @@ def create_app(settings: Settings, activity: Activity | None = None,
     routes = [Route("/", lambda _request: FileResponse(STATIC / "index.html")),
               Route("/api/view", api.snapshot),
               Route("/api/decisions/{project}/{decision}/{action}", api.change, methods=["POST"]),
+              Route("/api/prune", api.prune, methods=["POST"]),
               Mount("/static", StaticFiles(directory=STATIC))]
     checks = Middleware(BaseHTTPMiddleware, dispatch=guard(settings, activity or Activity()))
     return Starlette(routes=routes, middleware=[checks], lifespan=lifespan)

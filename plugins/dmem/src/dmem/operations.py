@@ -338,21 +338,25 @@ def deprecate(place: Place, id_text: str, note: str | None, at: str | None,
     return _change(place, id_text, "decision.deprecated", build, git, version)[0]
 
 
-def confirm(place: Place, id_text: str, git: GitRunner = projects.run_git) -> tuple[dict[str, Any], bool]:
+def confirm(place: Place, id_text: str, git: GitRunner = projects.run_git,
+            version: str | None = None) -> tuple[dict[str, Any], bool]:
     """Mark an unreviewed decision as reviewed; (the decision, whether it changed).
 
     Raises:
         ToolError: the decision is not in this project.
+        Conflict: `version` is given and the decision has changed since that version.
     """
-    return confirm_all(place, [id_text], git)[0]
+    return confirm_all(place, [id_text], git, None if version is None else {id_text: version})[0]
 
 
-def confirm_all(place: Place, ids_text: list[str], git: GitRunner = projects.run_git) -> list[tuple[dict[str, Any], bool]]:
+def confirm_all(place: Place, ids_text: list[str], git: GitRunner = projects.run_git,
+                versions: dict[str, str] | None = None) -> list[tuple[dict[str, Any], bool]]:
     """Mark several unreviewed decisions as reviewed, all or nothing: every id is resolved before anything is
     written, and the confirmations are one transaction. Returns (decision, whether it changed) per id, in order.
 
     Raises:
         ToolError: any id is not a decision of this project (every unknown id is listed; nothing is changed).
+        Conflict: a version in `versions` (by id as given) no longer matches its decision; nothing is changed.
     """
     with _session(place, git) as session:
         with session.own.transaction(write=True) as conn:
@@ -364,6 +368,9 @@ def confirm_all(place: Place, ids_text: list[str], git: GitRunner = projects.run
                     problems.append(str(exc))
             if problems:
                 raise ToolError("\n".join(problems) + "\nNothing was confirmed.")
+            for text, decision_id in zip(dict.fromkeys(ids_text), resolved, strict=True):
+                if versions and text in versions and versions[text] != project_store.version(conn, decision_id):
+                    raise Conflict(decision_id)
             changed = {}
             for decision_id in dict.fromkeys(resolved):
                 row = project_store.decision(conn, decision_id)

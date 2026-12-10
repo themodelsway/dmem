@@ -98,21 +98,27 @@ def rewrite_log(own: stores.Store, pruned: set[str], note: dict[str, Any]) -> No
     stores.rebuild_derived(own)
 
 
-def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str, Any]) -> tuple[list[str], str]:
-    """Remove the approved decisions for good: backup, then one locked rewrite, then the commons and caches.
+def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str, Any],
+                versions: dict[str, str] | None = None, taken: str | None = None) -> tuple[list[str], str]:
+    """Remove the approved decisions for good: backup (unless the caller already took one, `taken`), then one locked
+    rewrite, then the commons and caches. With `versions` (by full id), a decision changed since it was seen stops it.
 
     Returns (the pruned ids, the backup folder shown with `~`, which still holds the pruned content).
 
     Raises:
         ToolError: the selection changed since the dry run, or a prune would bring a kept decision back.
+        operations.Conflict: a decision's version is not the one in `versions`; nothing is pruned.
     """
-    taken = backup.backup("before-prune")
+    folder = taken or backup.backup("before-prune")["folder"]
     with stores.open_for(project["id"]) as opened:
         own = opened.own
         if own is None:
-            raise ToolError("This folder's project has no decisions.")
+            raise ToolError(f"Project {project['name']} has no decisions.")
         with own.transaction(write=True) as conn:
             pruned = approved(conn, ids_text, filters)
+            for decision_id, seen in (versions or {}).items():
+                if seen != project_store.version(conn, decision_id):
+                    raise operations.Conflict(decision_id)
             check_kept_history(conn, pruned)
             commons.remove_decisions(opened.commons, pruned)     # fail closed: gone from the commons first
             rewrite_log(own, pruned, {"ids": sorted(pruned), "filters": {k: v for k, v in filters.items() if v}})
@@ -120,7 +126,54 @@ def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str,
         commons.remove_project(opened.commons, project["id"])
         commons.project_all(own, opened.commons, opened.registry, project)
         caches.refresh(opened.registry.conn, own.conn, project)
-    return sorted(pruned), taken["folder"]
+    return sorted(pruned), folder
+
+
+def prune_seen(chosen: list[dict[str, str]]) -> dict[str, Any]:
+    """The owner page's delete for good: the decisions `chosen` ({project_id, id, version} each, from any projects),
+    each as it was seen. One backup is taken first; then each project's decisions go in one locked rewrite.
+
+    Returns {pruned: ids, backup: folder}.
+
+    Raises:
+        ToolError: nothing chosen, an unknown project, or a prune that would bring a kept decision back; the
+            projects handled before it stay pruned (they are named in the message).
+        operations.Conflict: a decision changed since it was seen, before anything was pruned.
+    """
+    if not chosen:
+        raise ToolError("Choose the decisions to delete for good.")
+    by_project: dict[str, dict[str, str]] = {}
+    for item in chosen:
+        by_project.setdefault(item["project_id"], {})[item["id"]] = item["version"]
+    projects_by_id = {pid: _owned_project(pid) for pid in by_project}
+    folder = backup.backup("before-prune")["folder"]
+    done: list[str] = []
+    for project_id, versions in by_project.items():
+        try:
+            pruned, _ = apply_prune(projects_by_id[project_id], list(versions), {}, versions, folder)
+        except ToolError as exc:
+            if done:                                   # not a plain conflict any more: part of the choice is gone
+                raise ToolError(f"{exc} Already deleted for good: {', '.join(done)}.") from exc
+            raise
+        done += pruned
+    return {"pruned": done, "backup": folder}
+
+
+def _owned_project(project_id: str) -> dict[str, Any]:
+    """A registered project by id.
+
+    Raises:
+        ToolError: no project has this id.
+    """
+    registry_store, commons_store = stores.open_shared()
+    try:
+        project = registry.project(registry_store.conn, project_id)
+    finally:
+        registry_store.close()
+        commons_store.close()
+    if project is None:
+        raise ToolError(f"No project with id {project_id}.")
+    return project
 
 
 def _clear_leftovers(own: stores.Store) -> None:

@@ -12,6 +12,7 @@
   --c-security:#e66a7c; --c-cost:#cf9a62; --c-maintainability:#94a1b3; --generic:#6cc3a8; --specific:#d9a55c; } }
 :root { color-scheme:light dark; }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 html, .terms, .record { scrollbar-color:var(--rule) transparent; }
 .terms, .record { scrollbar-width:thin; }
 body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 var(--sans); }
@@ -236,3 +237,64 @@ button.danger { color:var(--c-security); }
 .msg { margin:0 0 10px; padding:8px 12px; border-radius:8px; font-size:14px; }
 .msg.info { background:color-mix(in srgb, var(--c-operational) 16%, var(--panel)); }
 .msg.error { background:color-mix(in srgb, var(--c-security) 18%, var(--panel)); }
+
+/* labelled quick switches */
+.switch { display:flex; flex-direction:column; gap:2px; }
+.switch > span { font-size:11.5px; color:var(--muted); padding-left:2px; }
+
+/* the views: Decisions, To review, Clean up */
+.pages { display:flex; }
+.pages [role=tablist] { display:flex; gap:4px; }
+.pages button { border:0; background:none; padding:8px 14px 9px; cursor:pointer; color:var(--muted); font-weight:500;
+  border-bottom:2.5px solid transparent; margin-bottom:-1px; display:inline-flex; align-items:center; gap:7px; }
+.pages button:hover { color:var(--ink); }
+.pages button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--accent); }
+.badge { font-size:12px; font-weight:600; min-width:20px; padding:0 6px; border-radius:999px; background:var(--c-performance);
+  color:#fff; font-variant-numeric:tabular-nums; text-align:center; }
+.intro { margin:18px 0 0; max-width:80ch; color:var(--muted); font-size:14.5px; }
+
+/* page-level messages, and the bar for acting on several decisions */
+.notice { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; margin:14px 0 0; padding:9px 12px;
+  border-radius:8px; font-size:14px; }
+.notice.info { background:color-mix(in srgb, var(--c-operational) 16%, var(--panel)); }
+.notice.error { background:color-mix(in srgb, var(--c-security) 18%, var(--panel)); }
+.notice .dismiss { border:0; background:none; cursor:pointer; color:var(--muted); padding:0 4px; }
+.bulk { display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; padding:10px 8px; border-bottom:1px solid var(--rule);
+  font-size:14px; position:sticky; top:116px; background:var(--bg); z-index:3; }
+.bulk .all { display:inline-flex; gap:8px; align-items:center; cursor:pointer; }
+.bulk .count { color:var(--muted); }
+.bulk .acts { display:flex; gap:8px; margin-left:auto; }
+.bulk button { border:1px solid var(--rule); background:var(--panel); border-radius:8px; padding:5px 12px; cursor:pointer; }
+.bulk button:disabled { opacity:.45; cursor:default; }
+.item.pickable { grid-template-columns:6px 22px 1fr; }
+.pickbox { display:flex; align-items:flex-start; padding-top:15px; cursor:pointer; }
+.pickbox input, .bulk input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; }
+.tag.pending { color:var(--c-performance); border-color:color-mix(in srgb, var(--c-performance) 50%, var(--rule)); }
+button.primary, .bulk button.primary { background:var(--accent); color:var(--panel); border-color:var(--accent); }
+button.danger.solid, .bulk button.danger.solid, dialog#del .buttons button.danger.solid {
+  background:var(--c-security); border-color:var(--c-security); color:#fff; }
+.bulk button:disabled, .bulk button.primary:disabled, .bulk button.danger.solid:disabled {
+  background:var(--panel); color:var(--muted); border-color:var(--rule); opacity:.6; }
+
+/* the delete-for-good dialog */
+dialog#del { max-width:560px; width:calc(100% - 32px); border:1px solid var(--rule); border-radius:14px; padding:22px 24px;
+  background:var(--panel); color:var(--ink); }
+dialog#del::backdrop { background:color-mix(in srgb, #000 45%, transparent); }
+dialog#del h2 { font-size:18px; margin:0 0 12px; }
+dialog#del p { font-size:14.5px; margin:10px 0; }
+dialog#del .warn { color:var(--c-security); font-weight:500; }
+.del-list { margin:0; padding-left:18px; font-size:14.5px; max-height:220px; overflow:auto; }
+.del-list span { color:var(--muted); font-size:13px; }
+dialog#del .buttons { justify-content:flex-end; margin-top:16px; }
+dialog#del .buttons button { border:1px solid var(--rule); background:var(--panel); border-radius:8px; padding:6px 14px; cursor:pointer; }
+
+/* quieter edit buttons where a pointer can hover: shown on the section in use, and always to the keyboard */
+@media (hover:hover) {
+  .record .sect:not(:hover):not(:focus-within) h4 button.edit,
+  .record h1:not(:hover) button.edit:not(:focus-visible),
+  .record .where:not(:hover):not(:focus-within) button.edit { opacity:0; }
+}
+.sect h4 small { font-weight:400; color:var(--muted); font-size:12px; }
+footer .keys { display:block; margin-top:6px; }
+footer kbd { font:12px var(--sans); border:1px solid var(--rule); border-radius:4px; padding:0 5px; background:var(--panel); }
+@media (max-width:980px) { .bulk { top:0; } }

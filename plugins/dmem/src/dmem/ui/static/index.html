@@ -9,10 +9,11 @@
   <div class="search"><input type="search" id="q" aria-label="Search decisions"
      placeholder="Search decisions, context and reasons"><kbd>/</kbd></div>
   <div class="switches">
-    <div class="seg" role="group" aria-label="Scope" id="scope"></div>
-    <div class="seg" role="group" aria-label="Decided by" id="by"></div>
+    <div class="switch"><span id="scope-label">Scope</span><div class="seg" role="group" aria-labelledby="scope-label" id="scope"></div></div>
+    <div class="switch"><span id="by-label">Decided by</span><div class="seg" role="group" aria-labelledby="by-label" id="by"></div></div>
   </div>
-</div></header>
+</div>
+<nav class="wrap pages" aria-label="Views"><div role="tablist" id="nav"></div></nav></header>
 
 <div class="wrap">
   <details class="ov" id="ov" open>
@@ -33,20 +34,27 @@
 
   <div class="work">
     <section>
+      <p class="intro" id="intro" hidden></p>
+      <div class="notice" id="notice" role="status" hidden></div>
       <div class="toolbar">
         <div class="summary" id="summary"></div>
         <div class="views">
-          <label>Status <select id="status"></select></label>
+          <label id="status-box">Status <select id="status"></select></label>
+          <label id="before-box" hidden>Decided before <input type="date" id="before"></label>
           <label>Group by <select id="group"><option value="none">Nothing</option><option value="project">Project</option>
             <option value="concern">Concern</option><option value="tech">Technology</option></select></label>
           <label>Sort <select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option>
             <option value="title">Title</option></select></label>
         </div>
       </div>
+      <div class="bulk" id="bulk" hidden></div>
       <div id="results"></div>
     </section>
     <article class="record" id="record" aria-live="polite"></article>
   </div>
-  <footer>Served from this machine only. Nothing on this page is sent anywhere else.</footer>
+  <footer>Served from this machine only. Nothing on this page is sent anywhere else.
+    <span class="keys">Keys: <kbd>/</kbd> search, <kbd>j</kbd> <kbd>k</kbd> next and previous, <kbd>o</kbd> show or hide the
+    overview, <kbd>Esc</kbd> cancel or close.</span></footer>
 </div>
+<dialog id="del" aria-labelledby="del-title"></dialog>
 </body></html>

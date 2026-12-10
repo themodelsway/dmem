@@ -14,7 +14,7 @@ class PageTests(StoreCase):
     def test_page_has_its_parts(self):
         page = client().get("/").text
         for part in ('id="q"', 'id="scope"', 'id="by"', 'id="status"', 'id="matrix"', 'id="terms"', 'id="results"',
-                     'id="record"', 'id="ov"', 'src="/static/app.js"', 'href="/static/app.css"'):
+                     'id="record"', 'id="ov"', 'id="nav"', 'id="bulk"', 'id="del"', 'id="notice"', 'src="/static/app.js"', 'href="/static/app.css"'):
             self.assertIn(part, page)
 
     def test_static_files_are_served_with_their_types(self):
@@ -38,6 +38,12 @@ class PageTests(StoreCase):
         for label in ('"Generic"', '"Project-specific"', '"User"', '"Agent + user"', '"Agent"', '"Not needed"'):
             self.assertIn(label, script)
         self.assertNotRegex(script, r'"(You|Agent \+ you|Shareable)"')
+
+    def test_views_and_their_actions_are_named(self):
+        script = (server.STATIC / "app.js").read_text(encoding="utf-8")
+        for label in ('"Decisions"', '"To review"', '"Clean up"', '"In effect"', '"No longer in effect"', "Delete for good",
+                      '"No one"', "Confirm"):
+            self.assertIn(label, script)
 
 
 if __name__ == "__main__":

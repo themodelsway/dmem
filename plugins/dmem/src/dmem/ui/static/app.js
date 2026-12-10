@@ -7,8 +7,16 @@ const KNOWN_CONCERNS = new Set(CONCERNS.map(([c]) => c));
 const SCOPE = { tech: ["Generic", "generic", "A technology or practice choice that other projects can learn from"],
                 project: ["Project-specific", "specific", "About this project's product or domain; it stays in its project"] };
 const BY = { user: "User", approved: "Agent, approved by the user", agent: "Agent alone" };
-const STATUSES = [["", "Current"], ["accepted", "Accepted"], ["superseded", "Superseded"], ["deprecated", "Deprecated"],
-  ["retracted", "Retracted"], ["any", "Any"]];
+const STATUSES = [["", "In effect"], ["ended", "No longer in effect"], ["superseded", "Superseded"],
+  ["deprecated", "Deprecated"], ["retracted", "Retracted"], ["any", "All"]];
+const STATUS_TEST = { "": s => s === "accepted", ended: s => s !== "accepted", any: () => true };
+const NEEDS_RETRACTED = new Set(["ended", "retracted", "any"]);   // statuses the default snapshot leaves out
+const VIEWS = [["browse", "Decisions", "Every decision, with filters and an overview"],
+  ["review", "To review", "Decisions an agent drew from past conversations: confirm, edit or retract each"],
+  ["cleanup", "Clean up", "Decisions no longer in effect: delete the ones you do not need for good"]];
+const INTRO = {
+  review: "Decisions an agent drew from past conversations. They already count as decisions, so check each one: confirm it if it is right, edit it first if it needs it, or retract it if it is wrong.",
+  cleanup: "Decisions that are no longer in effect: replaced, deprecated or retracted. Pick the ones you do not need and delete them for good. They leave their project and what other projects see; the backup taken first still holds a copy." };
 const LINK_KINDS = [["supersedes", "Replaces"], ["depends_on", "Builds on"], ["reaffirms", "Confirms"]];
 const LINK_NAMES = { supersedes: "Replaces", superseded_by: "Replaced by", depends_on: "Builds on",
   depended_on_by: "Built on by", reaffirms: "Confirms", reaffirmed_by: "Confirmed by" };
@@ -46,17 +54,21 @@ const MODEL = m => m.replace(/^claude-/, "Claude ").replace(/^gpt-/, "GPT-").rep
   .replace(/(Claude )(\w)/, (_, a, b) => a + b.toUpperCase());
 const decider = d => d.decided_by === "user" ? "User"
   : d.decided_by.includes("/") ? `Agent (${MODEL(d.decided_by.split("/")[1])})` : "Agent (model not recorded)";
+const approval = d => d.decided_by === "user" ? "Not needed" : d.approved_by ? "User"
+  : d.review === "unreviewed" ? "Not yet: awaiting review" : "No one";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 let ROWS = [], BYKEY = new Map(), PROJECTS = [], CONCERN_ROWS = CONCERNS;
 let loadedAny = false;
 const state = { q: "", scope: "", by: "", concern: "", project: "", term: "", status: "", tab: "tech", tq: "", group: "none",
-  sort: "new", sel: null, editing: null, action: null, msg: null };
+  sort: "new", sel: null, editing: null, action: null, msg: null, view: "browse", before: "", picked: new Set(),
+  notice: null, browseStatus: "" };
+const pending = r => r.draft.review === "unreviewed" && r.draft.status !== "retracted";
 
 // ---------------------------------------------------------------- loading
 async function load(keepKey) {
-  const any = state.status === "retracted" || state.status === "any";
+  const any = NEEDS_RETRACTED.has(state.status);
   const response = await fetch("/api/view" + (any ? "?status=any" : ""));
   const data = await response.json();
   if (!response.ok) { $("results").innerHTML = `<p class="empty">${esc(data.error || "The decisions could not be loaded.")}</p>`; return; }
@@ -76,8 +88,9 @@ function header() {
   const dates = ROWS.map(r => r.draft.decided_at).sort();
   const month = d => new Date(d.slice(0, 7) + "-01T00:00:00").toLocaleString("en", { month: "long", year: "numeric" });
   const span = dates.length ? `, ${month(dates[0])} to ${month(dates[dates.length - 1])}` : "";
-  $("tagline").textContent = `${ROWS.length} decisions from ${PROJECTS.length} project${PROJECTS.length === 1 ? "" : "s"}${span}`;
-  $("status").innerHTML = STATUSES.map(([v, l]) => `<option value="${v}"${state.status === v ? " selected" : ""}>${l}</option>`).join(""); }
+  const kept = ROWS.filter(r => r.draft.status !== "retracted").length;
+  $("tagline").textContent = `${kept} decisions from ${PROJECTS.length} project${PROJECTS.length === 1 ? "" : "s"}${span}`;
+}
 
 // ---------------------------------------------------------------- filtering
 const words = () => state.q.toLowerCase().split(/\s+/).filter(w => w.length > 1);
@@ -87,11 +100,13 @@ function hl(text) { let s = esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 const haystack = r => [r.project, r.draft.title, r.draft.problem, r.draft.decision, r.draft.why, r.draft.context,
   r.draft.consequences, ...(r.draft.rejected || []), ...r.draft.topics.map(t => topicLabel(t) + " " + t)].join(" ").toLowerCase();
 const termMatch = (r, term) => !term || r.draft.topics.some(t => t === term || t.startsWith(term + "/"));
-const statusMatch = r => state.status === "any" || (state.status ? r.draft.status === state.status : r.draft.status !== "retracted");
+const statusMatch = r => (STATUS_TEST[state.status] || (s => s === state.status))(r.draft.status);
+const viewMatch = r => state.view !== "review" ? statusMatch(r) : pending(r);
+const beforeMatch = r => state.view !== "cleanup" || !state.before || r.draft.decided_at < state.before;
 
 // rows passing everything except the facet named in `skip` (so each facet shows counts for the others)
 function filtered(skip) { const ws = words();
-  return ROWS.filter(r => statusMatch(r)
+  return ROWS.filter(r => viewMatch(r) && beforeMatch(r)
     && (skip === "scope" || !state.scope || r.draft.scope === state.scope)
     && (skip === "by" || !state.by || byKey(r) === state.by)
     && (skip === "concern" || skip === "matrix" || !state.concern || concernsOf(r).includes(state.concern))
@@ -112,9 +127,10 @@ function segs(id, key, options) {
 function matrix() {
   const pool = filtered("matrix");
   const count = (c, p) => pool.filter(r => (!c || concernsOf(r).includes(c)) && (!p || r.project === p)).length;
-  const max = Math.max(1, ...CONCERN_ROWS.flatMap(([c]) => PROJECTS.map(p => count(c, p))));
+  const shownRows = pool.length ? CONCERN_ROWS.filter(([c]) => count(c, "") || state.concern === c) : CONCERN_ROWS;
+  const max = Math.max(1, ...shownRows.flatMap(([c]) => PROJECTS.map(p => count(c, p))));
   let h = `<colgroup><col class="label">${PROJECTS.map(() => "<col>").join("")}<col class="sum"></colgroup><thead><tr><th></th>${PROJECTS.map(p => `<th class="${state.project === p ? "on" : ""}"><button data-p="${esc(p)}">${esc(p).replace(/-/g, "-<wbr>")}</button></th>`).join("")}<th>All</th></tr></thead><tbody>`;
-  for (const [c, label] of CONCERN_ROWS) {
+  for (const [c, label] of shownRows) {
     h += `<tr class="${ck(c)}"><th class="${state.concern === c ? "on" : ""}"><button data-c="${esc(c)}"><i class="swatch"></i>${esc(label)}</button></th>`;
     for (const p of PROJECTS) { const n = count(c, p), v = n / max;
       h += `<td><button class="cell${n ? "" : " zero"}${v > .62 ? " dark" : ""}" data-cv="${v.toFixed(3)}" data-c="${esc(c)}" data-p="${esc(p)}"
@@ -170,11 +186,14 @@ function tags(r) { const d = r.draft;
   const s = `<button class="tag ${cls}" data-f="scope" data-v="${esc(d.scope)}" title="${tip}" aria-pressed="${state.scope === d.scope}">${label}</button>`;
   const p = r.project ? `<button class="tag proj" data-f="project" data-v="${esc(r.project)}" aria-pressed="${state.project === r.project}">${esc(r.project)}</button>` : "";
   const st = d.status !== "accepted" ? `<span class="tag state">${esc(d.status)}</span>` : "";
-  return p + st + c.join("") + t.join("") + s; }
+  const rv = pending(r) ? `<span class="tag state pending" title="Drawn from a past conversation and not yet checked">Unreviewed</span>` : "";
+  return p + st + rv + c.join("") + t.join("") + s; }
 
 function row(r) { const d = r.draft;
   const rail = concernsOf(r).map(c => `<i class="${ck(c)}" title="${esc(cname(c))}"></i>`).join("");
-  return `<li class="item${state.sel === r.id ? " sel" : ""}" data-id="${r.id}"><div class="rail">${rail}</div><div>
+  const box = state.view === "browse" ? "" : `<label class="pickbox"><input type="checkbox" data-pick="${esc(r.key)}"
+    ${state.picked.has(r.key) ? "checked" : ""} aria-label="Select ${esc(d.title)}"></label>`;
+  return `<li class="item${state.sel === r.id ? " sel" : ""}${box ? " pickable" : ""}" data-id="${r.id}"><div class="rail">${rail}</div>${box}<div>
     <button class="head" data-id="${r.id}" aria-current="${state.sel === r.id}">
       <div class="line1"><span class="date">${esc(d.decided_at)}</span><span class="title">${hl(d.title)}</span></div>
       <div class="decision">${hl(d.decision)}</div></button>
@@ -187,7 +206,8 @@ function chipsHtml() {
   if (state.term) chips.push(["term", topicLabel(state.term)]);
   if (state.scope) chips.push(["scope", SCOPE[state.scope][0]]);
   if (state.by) chips.push(["by", "Decided by: " + BY[state.by].toLowerCase()]);
-  if (state.status) chips.push(["status", "Status: " + STATUSES.find(([v]) => v === state.status)[1].toLowerCase()]);
+  if (state.status && state.view === "browse") chips.push(["status", "Status: " + STATUSES.find(([v]) => v === state.status)[1].toLowerCase()]);
+  if (state.before && state.view === "cleanup") chips.push(["before", `Decided before ${state.before}`]);
   if (state.q) chips.push(["q", `“${state.q}”`]);
   return chips.length ? `<span class="chips">${chips.map(([k, l]) => `<button class="chip" data-k="${k}" aria-label="Remove filter ${esc(l)}">${esc(l)}</button>`).join("")}</span>
       <button class="clear" id="clear">Clear all</button>` : ""; }
@@ -206,12 +226,36 @@ function results() {
   const s = state.sort;
   rows.sort((a, b) => s === "title" ? a.draft.title.localeCompare(b.draft.title)
     : (s === "old" ? 1 : -1) * (a.draft.decided_at.localeCompare(b.draft.decided_at) || a.draft.title.localeCompare(b.draft.title)));
-  $("summary").innerHTML = `<b>${rows.length}</b> of ${ROWS.length} decisions` + chipsHtml();
+  const noun = { browse: "decisions", review: "to review", cleanup: "no longer in effect" }[state.view];
+  $("summary").innerHTML = `<b>${rows.length}</b> ${noun}` + chipsHtml();
+  bulk(rows);
   if (!ROWS.length) { $("results").innerHTML = `<p class="empty">No decisions yet. They appear here once an agent or you record them with <code>dmem record</code>.</p>`; return rows; }
-  if (!rows.length) { $("results").innerHTML = `<p class="empty">No decisions match these filters. <button id="reset">Clear the filters</button> to see all ${ROWS.length}.</p>`; return rows; }
+  if (!rows.length) { $("results").innerHTML = emptyText(); return rows; }
   $("results").innerHTML = grouped(rows).filter(g => g[2].length).map(([label, c, rs, fam]) => `<section class="group">${label ? `<h3>${c ? `<i class="swatch ${ck(c)}"></i>` : ""}${esc(label)} <small>${fam ? esc(fam) + ", " : ""}${rs.length}</small></h3>` : ""}
     <ul class="list">${rs.map(row).join("")}</ul></section>`).join("");
   return rows; }
+
+function emptyText() {
+  const filters = [state.q, state.scope, state.by, state.concern, state.project, state.term].some(Boolean)
+    || (state.view === "cleanup" && state.before);
+  const clear = filters ? ` <button id="reset">Clear the filters</button> to see more.` : "";
+  if (state.view === "review") return `<p class="empty">Nothing to review${filters ? " under these filters" : ""}. Decisions drawn from past conversations wait here until you confirm or retract them.${clear}</p>`;
+  if (state.view === "cleanup") return `<p class="empty">Nothing to clean up${filters ? " under these filters" : ": every decision is in effect"}.${clear}</p>`;
+  return `<p class="empty">No decisions match these filters.${filters ? clear : ""}</p>`; }
+
+// the bar above the list in Review and Clean up: select what is shown, then act on it
+const chosen = rows => rows.filter(r => state.picked.has(r.key));
+function bulk(rows) {
+  const bar = $("bulk");
+  bar.hidden = state.view === "browse" || !rows.length;
+  if (bar.hidden) return;
+  const picked = chosen(rows), all = picked.length === rows.length;
+  const act = state.view === "review"
+    ? `<button class="primary" data-bulk="confirm"${picked.length ? "" : " disabled"}>Confirm ${picked.length || ""}</button>
+       <button class="danger" data-bulk="retract"${picked.length ? "" : " disabled"}>Retract ${picked.length || ""}…</button>`
+    : `<button class="danger solid" data-bulk="delete"${picked.length ? "" : " disabled"}>Delete ${picked.length || ""} for good…</button>`;
+  bar.innerHTML = `<label class="all"><input type="checkbox" data-bulk="all"${all ? " checked" : ""}> Select all ${rows.length} shown</label>
+    <span class="count">${picked.length} selected</span><span class="acts">${act}</span>`; }
 
 // ---------------------------------------------------------------- relatedness (over this view's snapshot only)
 const STOP = new Set("the and for with that this from into when what which while where are was were has have had not but its their them they then than also only each every more most less very can could should would will must may one two use used uses using any all per via about after before over under same other own new old get got make makes made way just like such does done how why who".split(" "));
@@ -306,16 +350,18 @@ function linksSection(d) {
 
 function historySection(d) {
   if (!d.history || !d.history.length) return "";
-  const what = h => h.kind === "edited" ? `Edited ${EDITABLE[h.field] ? EDITABLE[h.field].toLowerCase() : h.field}`
-    : h.kind === "closed" ? `Replaced when ${h.by} was confirmed`
-    : h.kind === "linked" ? `${LINK_NAMES[h.link] || h.link} ${h.to}` : LINK_NAMES[h.kind] ? `${LINK_NAMES[h.kind]} ${h.from}`
-    : h.kind[0].toUpperCase() + h.kind.slice(1) + (h.note ? `: ${h.note}` : "");
-  return `<section class="sect"><h4>History</h4><ol class="history">${d.history.map(h =>
-    `<li><span class="date">${esc(h.at.slice(0, 16).replace("T", " "))}</span> ${esc(what(h))}</li>`).join("")}</ol></section>`; }
+  const what = h => h.kind === "edited" ? esc(`Edited ${EDITABLE[h.field] ? EDITABLE[h.field].toLowerCase() : h.field}`)
+    : h.kind === "closed" ? `Replaced when ${linkName(h.by)} was confirmed`
+    : h.kind === "linked" ? `${esc(LINK_NAMES[h.link] || h.link)} ${linkName(h.to)}`
+    : LINK_NAMES[h.kind] ? `${esc(LINK_NAMES[h.kind])} ${linkName(h.from)}`
+    : esc(h.kind[0].toUpperCase() + h.kind.slice(1) + (h.note ? `: ${h.note}` : ""));
+  return `<section class="sect"><h4>History <small>(UTC)</small></h4><ol class="history">${d.history.map(h =>
+    `<li><span class="date">${esc(h.at.slice(0, 16).replace("T", " "))}</span> ${what(h)}</li>`).join("")}</ol></section>`; }
 
 function actions(r) {
   const d = r.draft;
-  if (d.status === "retracted") return "";
+  const forget = `<button data-act="delete" class="danger" title="Remove it from its project for good; a backup is taken first">Delete for good…</button>`;
+  if (d.status === "retracted") return `<div class="actions">${forget}</div>`;
   if (state.action === "deprecate") return `<form class="editor" data-action="deprecate"><label>Why it no longer applies (optional)
       <input name="note" maxlength="120"></label><div class="buttons"><button type="submit" class="primary">Deprecate</button><button type="button" data-cancel>Cancel</button></div></form>`;
   if (state.action === "link") {
@@ -325,8 +371,9 @@ function actions(r) {
       <select name="kind">${LINK_KINDS.map(([k, l]) => `<option value="${k}">${l.toLowerCase()}</option>`).join("")}</select></label>
       <label>Decision of ${esc(r.project)} <select name="other">${others.map(o => `<option value="${esc(o.key)}">${esc(o.draft.title)}</option>`).join("")}</select></label>
       <div class="buttons"><button type="submit" class="primary"${others.length ? "" : " disabled"}>Link</button><button type="button" data-cancel>Cancel</button></div></form>`; }
-  return `<div class="actions">${d.status === "accepted" ? `<button data-act="deprecate">Deprecate…</button>` : ""}
-    <button data-act="link">Link to another…</button><button data-act="retract" class="danger">Retract…</button></div>`; }
+  const review = pending(r) ? `<button data-act="confirm" class="primary" title="Mark it as checked and right">Confirm</button>` : "";
+  return `<div class="actions">${review}${d.status === "accepted" ? `<button data-act="deprecate">Deprecate…</button>` : ""}
+    <button data-act="link">Link to another…</button><button data-act="retract" class="danger">Retract…</button>${forget}</div>`; }
 
 function record() { const box = $("record");
   const r = state.sel === null ? null : ROWS[state.sel];
@@ -337,8 +384,9 @@ function record() { const box = $("record");
     <div class="where tags">${tags(r)}${editBtn("topics")}${editBtn("scope")}</div>
     ${state.editing === "topics" || state.editing === "scope" ? editor(d, state.editing) : ""}
     ${field(d, "title", `<h1>${hl(d.title)} ${editBtn("title")}</h1>`)}
-    <dl class="meta"><dt>Status</dt><dd>${esc(d.status[0].toUpperCase() + d.status.slice(1))}</dd><dt>Date</dt><dd>${esc(d.decided_at)}</dd>
-      <dt>Decided by</dt><dd>${esc(decider(d))}</dd><dt>Approved by</dt><dd>${d.approved_by ? "User" : "Not needed"}</dd></dl>
+    <dl class="meta"><dt>Status</dt><dd>${esc(d.status[0].toUpperCase() + d.status.slice(1))}${pending(r) ? ", unreviewed" : ""}</dd><dt>Date</dt><dd>${esc(d.decided_at)}</dd>
+      <dt>Decided by</dt><dd>${esc(decider(d))}</dd><dt>Approved by</dt><dd>${esc(approval(d))}</dd>
+      <dt>Project</dt><dd>${esc(r.project)}</dd><dt>ID</dt><dd><code title="Use it with dmem commands in this project">${esc(d.short || d.id)}</code></dd></dl>
     ${d.note ? `<p class="note">${esc(d.note)}</p>` : ""}
     <section class="sect"><h4>Context ${editBtn("problem")}${editBtn("context")}</h4>${field(d, "problem", para(d.problem, "q"))}${field(d, "context", para(d.context))}</section>
     <section class="sect"><h4>Decision ${editBtn("decision")}${editBtn("why")}</h4>${field(d, "decision", para(d.decision))}${field(d, "why", para(d.why, "why"))}</section>
@@ -359,25 +407,71 @@ function select(id, focusList) {
   if (focusList) { const li = document.querySelector(`.item[data-id="${id}"]`); if (li) li.scrollIntoView({ block: "nearest" }); } }
 
 // ---------------------------------------------------------------- changes
-async function change(r, action, body) {
-  const d = r.draft;
-  const response = await fetch(`/api/decisions/${encodeURIComponent(d.project_id)}/${encodeURIComponent(d.id)}/${action}`,
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: d.version, ...body }) });
+async function post(path, body) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let data = {};
   try { data = await response.json(); } catch (_) { /* a refusal without a body */ }
+  return [response, data]; }
+
+const changePath = (d, action) => `/api/decisions/${encodeURIComponent(d.project_id)}/${encodeURIComponent(d.id)}/${action}`;
+
+async function change(r, action, body) {
+  const d = r.draft;
+  const [response, data] = await post(changePath(d, action), { version: d.version, ...body });
   if (response.ok || response.status === 409) {
     Object.assign(state, { editing: null, action: null });
-    state.msg = response.ok ? { kind: "info", text: done(action) }
+    const message = response.ok ? { kind: "info", text: done(action) }
       : { kind: "error", text: "This decision was changed elsewhere after you opened it, so your change was not saved. This is the current version." };
+    state.msg = message;
     await load(d.id);
-    if (state.sel === null) state.msg = null;
+    const open = ROWS[state.sel];
+    if (!open || open.key !== d.id) {        // it left this view (confirmed, retracted): say so above the list
+      state.msg = null; notice(message.kind, `${d.title}: ${message.text}`); record(); }
   } else {
     state.msg = { kind: "error", text: data.error || `The change was refused (status ${response.status}).` };
     record(); } }
 
 const done = action => ({ edit: "Saved. The earlier value is kept in the history.",
-  deprecate: "Deprecated.", link: "Linked.",
-  retract: "Retracted. It is hidden now; pick the status Retracted or Any to see it." })[action] || "Saved.";
+  deprecate: "Deprecated.", link: "Linked.", confirm: "Confirmed. It now counts as checked.",
+  retract: "Retracted. It is hidden from listings and recall; Clean up lists it." })[action] || "Saved.";
+
+function notice(kind, text) { state.notice = text ? { kind, text } : null;
+  const box = $("notice"); box.hidden = !text;
+  box.className = `notice ${kind}`;
+  box.innerHTML = text ? `<span>${esc(text)}</span><button class="dismiss" data-dismiss aria-label="Dismiss">✕</button>` : ""; }
+
+// several decisions confirmed or retracted, one by one, each on the version shown
+async function each(rows, action) {
+  let ok = 0; const failed = [];
+  for (const r of rows) { const [response, data] = await post(changePath(r.draft, action), { version: r.draft.version });
+    if (response.ok) ok++; else failed.push(`${r.draft.title}: ${response.status === 409 ? "changed elsewhere meanwhile" : data.error || response.status}`); }
+  state.picked.clear();
+  await load(ROWS[state.sel] && ROWS[state.sel].key);
+  const verb = action === "confirm" ? "Confirmed" : "Retracted";
+  notice(failed.length ? "error" : "info", `${verb} ${ok} of ${rows.length}.${failed.length ? " Not changed: " + failed.join("; ") + "." : ""}`); }
+
+// delete for good: ask first, in a dialog that names what goes and what stays
+let toDelete = [];
+function askDelete(rows) {
+  toDelete = rows;
+  const n = rows.length, live = rows.filter(r => r.draft.status === "accepted").length;
+  $("del").innerHTML = `<h2 id="del-title">Delete ${n === 1 ? "this decision" : `${n} decisions`} for good?</h2>
+    <ul class="del-list">${rows.slice(0, 8).map(r => `<li><b>${esc(r.draft.title)}</b> <span>${esc(r.project)}, ${esc(r.draft.status)}</span></li>`).join("")}
+      ${n > 8 ? `<li class="muted">and ${n - 8} more</li>` : ""}</ul>
+    ${live ? `<p class="warn">${live === n ? (n === 1 ? "It is" : "They are") : `${live} of them are`} still in effect. To stop using a decision without losing it, deprecate or retract it instead.</p>` : ""}
+    <p>${n === 1 ? "It leaves" : "They leave"} the project's memory, its history and what other projects see, and cannot be brought back from this page. A backup is taken first and still holds ${n === 1 ? "it" : "them"} until newer backups replace it or you delete it.</p>
+    <div class="buttons"><button type="button" data-dlg="keep" autofocus>Keep ${n === 1 ? "it" : "them"}</button>
+      <button type="button" class="danger solid" data-dlg="delete">Delete for good</button></div>`;
+  $("del").showModal(); }
+
+async function deleteForGood() {
+  const rows = toDelete; toDelete = []; $("del").close();
+  const [response, data] = await post("/api/prune", { items: rows.map(r => ({ project_id: r.draft.project_id, id: r.key, version: r.draft.version })) });
+  state.picked.clear(); Object.assign(state, { editing: null, action: null, msg: null });
+  await load(rows.some(r => r.id === state.sel) ? null : ROWS[state.sel] && ROWS[state.sel].key);
+  if (response.ok) notice("info", `Deleted ${data.pruned.length} decision${data.pruned.length === 1 ? "" : "s"} for good. The backup ${data.backup} still holds ${data.pruned.length === 1 ? "it" : "them"}; delete that folder to remove every copy.`);
+  else if (response.status === 409) notice("error", "One of them changed after the page showed it, so nothing was deleted. The list shows the current state; check it and try again.");
+  else notice("error", data.error || `Nothing was deleted (status ${response.status}).`); }
 
 function submit(form) {
   const r = ROWS[state.sel], data = new FormData(form);
@@ -390,12 +484,33 @@ function submit(form) {
   return change(r, "link", { kind: String(data.get("kind")), other: String(data.get("other")) }); }
 
 // ---------------------------------------------------------------- render and events
+function nav() {
+  const n = ROWS.filter(pending).length;
+  $("nav").innerHTML = VIEWS.map(([k, label, tip]) => `<button role="tab" aria-selected="${state.view === k}" data-view="${k}"
+    title="${esc(tip)}">${label}${k === "review" && n ? ` <span class="badge" aria-label="${n} waiting">${n}</span>` : ""}</button>`).join("");
+  $("ov").hidden = state.view !== "browse";
+  $("intro").hidden = !INTRO[state.view];
+  $("intro").textContent = INTRO[state.view] || "";
+  $("status-box").hidden = state.view === "review";
+  $("before-box").hidden = state.view !== "cleanup";
+  $("status").innerHTML = STATUSES.filter(([v]) => state.view !== "cleanup" || v !== "")
+    .map(([v, l]) => `<option value="${v}"${state.status === v ? " selected" : ""}>${l}</option>`).join(""); }
+
+async function go(view) {
+  if (view === state.view) return;
+  if (state.view === "browse") state.browseStatus = state.status;
+  Object.assign(state, { view, editing: null, action: null, msg: null, sel: null });
+  state.picked.clear(); notice();
+  state.status = view === "cleanup" ? "ended" : view === "browse" ? state.browseStatus : "";
+  if (NEEDS_RETRACTED.has(state.status) && !loadedAny) await load(); else render(); }
+
 function render() {
+  nav();
   segs("scope", "scope", [["", "All"], ["tech", "Generic", SCOPE.tech[2]], ["project", "Project-specific", SCOPE.project[2]]]);
   segs("by", "by", [["", "Anyone"], ["user", "User"], ["approved", "Agent + user"], ["agent", "Agent"]].map(([v, l]) => [v, l, BY[v]]));
   matrix(); index(); const rows = results();
   if ((state.sel === null || !rows.some(r => r.id === state.sel)) && rows.length && !matchMedia("(max-width:1180px)").matches) {
-    if (state.sel !== null) Object.assign(state, { editing: null, action: null });
+    if (state.sel !== null) Object.assign(state, { editing: null, action: null, msg: null });
     state.sel = rows[0].id; }
   record(); }
 
@@ -406,15 +521,36 @@ document.addEventListener("click", e => {
   if (act) { const r = ROWS[state.sel];
     if (act.dataset.act === "retract") {
       if (confirm(`Retract “${r.draft.title}”? It is hidden from listings and recall, and kept in the history.`)) change(r, "retract", {});
-    } else { Object.assign(state, { action: act.dataset.act, editing: null, msg: null }); record(); }
+    } else if (act.dataset.act === "confirm") change(r, "confirm", {});
+    else if (act.dataset.act === "delete") askDelete([r]);
+    else { Object.assign(state, { action: act.dataset.act, editing: null, msg: null }); record(); }
+    return; }
+  const view = e.target.closest("[data-view]"); if (view) { go(view.dataset.view); return; }
+  const dlg = e.target.closest("[data-dlg]");
+  if (dlg) { if (dlg.dataset.dlg === "delete") deleteForGood(); else { toDelete = []; $("del").close(); } return; }
+  if (e.target.closest("[data-dismiss]")) { notice(); return; }
+  const pick = e.target.closest("[data-pick]");
+  if (pick) { if (pick.checked) state.picked.add(pick.dataset.pick); else state.picked.delete(pick.dataset.pick); bulk(filtered("")); return; }
+  if (e.target.closest(".pickbox")) return;
+  const many = e.target.closest("[data-bulk]");
+  if (many) { const rows = filtered("");
+    if (many.dataset.bulk === "all") { if (many.checked) rows.forEach(r => state.picked.add(r.key)); else state.picked.clear(); results(); return; }
+    const picked = chosen(rows);
+    if (many.dataset.bulk === "delete") askDelete(picked);
+    else if (many.dataset.bulk === "confirm") each(picked, "confirm");
+    else if (many.dataset.bulk === "retract" && confirm(`Retract ${picked.length} decision${picked.length === 1 ? "" : "s"}? They are hidden from listings and recall, and kept in the history.`)) each(picked, "retract");
     return; }
   const tag = e.target.closest("[data-f]"); if (tag) { toggle(tag.dataset.f, tag.dataset.v); return; }
   const head = e.target.closest(".head"); if (head) { select(+head.dataset.id); return; }
   const dec = e.target.closest(".g-dec"); if (dec) { select(+dec.dataset.id, true); return; }
   const top = e.target.closest(".g-topic"); if (top && top.dataset.t) { toggle("term", top.dataset.t); return; }
-  const chip = e.target.closest(".chip"); if (chip) { state[chip.dataset.k] = ""; if (chip.dataset.k === "q") $("q").value = ""; render(); return; }
+  const chip = e.target.closest(".chip"); if (chip) { state[chip.dataset.k] = "";
+    if (chip.dataset.k === "q") $("q").value = ""; if (chip.dataset.k === "before") $("before").value = "";
+    render(); return; }
   if (e.target.id === "clear" || e.target.id === "reset") {
-    Object.assign(state, { q: "", scope: "", by: "", concern: "", project: "", term: "", status: "" }); $("q").value = ""; header(); render(); return; }
+    Object.assign(state, { q: "", scope: "", by: "", concern: "", project: "", term: "", before: "" });
+    if (state.view === "browse") state.status = "";
+    $("q").value = ""; $("before").value = ""; render(); return; }
   if (e.target.id === "close") $("record").classList.remove("shown"); });
 
 document.addEventListener("submit", e => { e.preventDefault(); submit(e.target); });
@@ -425,12 +561,12 @@ $("tq").addEventListener("input", e => { state.tq = e.target.value.trim(); index
 $("group").addEventListener("change", e => { state.group = e.target.value; results(); });
 $("sort").addEventListener("change", e => { state.sort = e.target.value; results(); });
 $("status").addEventListener("change", e => { state.status = e.target.value;
-  const needAny = state.status === "retracted" || state.status === "any";
-  if (needAny && !loadedAny) load(ROWS[state.sel] && ROWS[state.sel].key); else render(); });
+  if (NEEDS_RETRACTED.has(state.status) && !loadedAny) load(ROWS[state.sel] && ROWS[state.sel].key); else render(); });
+$("before").addEventListener("change", e => { state.before = e.target.value; render(); });
 document.addEventListener("keydown", e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   if (e.key === "/" && !typing) { e.preventDefault(); $("q").focus(); }
-  if (e.key === "o" && !typing) ov.open = !ov.open;
+  if (e.key === "o" && !typing && state.view === "browse") ov.open = !ov.open;
   if (e.key === "Escape") {
     if (state.editing || state.action) { Object.assign(state, { editing: null, action: null }); record(); }
     else if (document.activeElement === $("q")) { $("q").value = ""; state.q = ""; render(); }
@@ -440,8 +576,12 @@ document.addEventListener("keydown", e => {
     if (next !== undefined) select(next, true); } });
 
 const ov = $("ov");
-if (localStorage.getItem("dmem.overview") === "closed") ov.open = false;
+const remembered = localStorage.getItem("dmem.overview");
+let narrowStart = !remembered && matchMedia("(max-width:980px)").matches;   // closed for room, not as a choice to keep
+if (remembered === "closed" || narrowStart) ov.open = false;
 const ovLabel = () => { $("ovbtn").textContent = ov.open ? "Hide" : "Show"; };
-ov.addEventListener("toggle", () => { localStorage.setItem("dmem.overview", ov.open ? "open" : "closed"); ovLabel(); });
+ov.addEventListener("toggle", () => {
+  if (narrowStart) narrowStart = false; else localStorage.setItem("dmem.overview", ov.open ? "open" : "closed");
+  ovLabel(); });
 ovLabel();
 load();

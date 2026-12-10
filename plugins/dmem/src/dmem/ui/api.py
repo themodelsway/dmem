@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from dmem import base, ids, operations, project_store, registry, render, search, stores
+from dmem import base, curation, ids, operations, project_store, registry, render, search, stores
 from dmem.base import ToolError
 
 
@@ -81,6 +81,7 @@ ACTIONS: dict[str, Callable[[str, str, dict[str, Any], str], Any]] = {
     "deprecate": lambda p, d, b, v: operations.deprecate(p, d, b.get("note") or None, b.get("at") or None, version=v),
     "retract": lambda p, d, _b, v: operations.retract(p, d, version=v),
     "link": lambda p, d, b, v: operations.link(p, d, str(b["kind"]), str(b["other"]), version=v),
+    "confirm": lambda p, d, _b, v: operations.confirm(p, d, version=v),
 }
 
 
@@ -114,3 +115,29 @@ def _apply(action: Callable[..., Any], project_id: str, decision_id: str, body: 
         return JSONResponse({"error": f"This change needs the field {exc.args[0]}."}, status_code=400)
     row = result[0] if isinstance(result, tuple) else result
     return JSONResponse({"item": owner_item(project_id, row["id"])})
+
+
+async def prune(request: Request) -> JSONResponse:
+    """`POST /api/prune`: delete decisions for good, each as the page saw it (`{"items": [{project_id, id,
+    version}]}`); a backup is taken first and named in the answer."""
+    try:
+        body = await request.json()
+        chosen = [{"project_id": str(i["project_id"]), "id": str(i["id"]), "version": str(i["version"])}
+                  for i in body["items"]]
+    except (ValueError, KeyError, TypeError):
+        return JSONResponse({"error": "Send a JSON object with the items to delete, each with its project_id, id and "
+                                      "version."}, status_code=400)
+    return await run_in_threadpool(_prune, chosen)
+
+
+def _prune(chosen: list[dict[str, str]]) -> JSONResponse:
+    """Run a delete for good and answer with what went and the backup that still holds it, or why it was refused."""
+    try:
+        result = curation.prune_seen(chosen)
+    except operations.Conflict as exc:
+        return JSONResponse({"error": str(exc), "changed": exc.decision_id}, status_code=409)
+    except stores.StoreBusy as exc:
+        return JSONResponse({"error": base.hide_home(str(exc))}, status_code=503)
+    except ToolError as exc:
+        return JSONResponse({"error": base.hide_home(str(exc))}, status_code=400)
+    return JSONResponse(result)

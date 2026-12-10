@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let a person browse, review and correct their decision memory in a web browser on their own machine, with the same isolation, validation and history as the `dmem` commands.
+Let a person browse, review, correct and clean up their decision memory in a web browser on their own machine, with the same isolation, validation and history as the `dmem` commands.
 
 ## Requirements
 
@@ -69,7 +69,7 @@ The server SHALL stop by itself after a period without requests: 30 minutes by d
 - **THEN** it stops, says it stopped after one idle minute, and exits 0
 
 ### Requirement: Every project
-The page SHALL show every decision of every known project, with its project name, for the owner of the data home. Retracted decisions SHALL be hidden unless the status filter asks for them.
+The page SHALL show every decision of every known project, with its project name, for the owner of the data home. The status filter SHALL offer "In effect" (accepted, the default), "No longer in effect" (superseded, deprecated or retracted), each status alone, and "All". Retracted decisions SHALL be hidden unless the status filter asks for them.
 
 #### Scenario: Two projects
 - **WHEN** projects alpha and beta each have decisions and `dmem ui` is run
@@ -77,7 +77,11 @@ The page SHALL show every decision of every known project, with its project name
 
 #### Scenario: Retracted hidden
 - **WHEN** a decision is retracted
-- **THEN** the list no longer shows it, and the status filter `any` shows it again
+- **THEN** the list no longer shows it, and the status filter "All" or "No longer in effect" shows it again
+
+#### Scenario: Replaced decision
+- **WHEN** a decision is superseded
+- **THEN** the default status "In effect" no longer lists it, and "No longer in effect" does
 
 ### Requirement: Filters
 The page SHALL filter the list by search text, scope, who decided, concern, project, topic and status, combined so that a decision must pass all of them. Every tag shown on a decision SHALL apply its own filter when picked, and remove it when picked again. The page SHALL show how many decisions pass.
@@ -98,7 +102,7 @@ A topic key with a parent, such as `area-a/item-a`, SHALL be shown as the broad 
 - **THEN** both decisions are listed
 
 ### Requirement: Labels
-Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent + user" (an agent proposed, the user approved) or "Agent", and the agent's model when it is known. The record SHALL show "Approved by" as "User" or "Not needed".
+Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent + user" (an agent proposed, the user approved) or "Agent", and the agent's model when it is known. The record SHALL show "Approved by" as "User", "Not needed" (the user decided), "Not yet: awaiting review" (an unreviewed agent decision) or "No one" (an agent decision kept without approval). An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
 
 #### Scenario: Agent proposal approved
 - **WHEN** a decision has `decided_by: agent/model-a-1.2` and `approved_by: user`
@@ -116,7 +120,7 @@ A concern is a topic under `concern/`, such as `concern/cost`. The page SHALL of
 - **THEN** the overview stays hidden and the list is visible without scrolling past it
 
 ### Requirement: Decision record
-Opening a decision SHALL show its title, status, date, who decided and who approved, then context, decision and why, consequences, and alternatives considered, followed by its topics, links and history. A field the decision does not have SHALL be left out.
+Opening a decision SHALL show its title, status, date, who decided and who approved, its project and the id the `dmem` commands accept, then context, decision and why, consequences, and alternatives considered, followed by its topics, links and history. A decision named in the links or the history SHALL be shown by its title and open when picked. A field the decision does not have SHALL be left out.
 
 #### Scenario: Superseded decision
 - **WHEN** a decision that another one superseded is opened
@@ -141,7 +145,7 @@ Any editable field of a decision SHALL be changeable from its record. The change
 - **THEN** the title is unchanged and the page shows the length limit message
 
 ### Requirement: Lifecycle actions from the page
-A decision SHALL be deprecable with an optional note, retractable after a confirmation, and linkable as superseding, depending on or reaffirming another decision of the same project. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
+A decision SHALL be deprecable with an optional note, retractable after a confirmation, and linkable as superseding, depending on or reaffirming another decision of the same project. An unreviewed decision SHALL be confirmable. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
 
 #### Scenario: Supersede from the page
 - **WHEN** decision 9Q2M is marked on the page as superseding 7F3K of the same project
@@ -165,3 +169,36 @@ A change from the page SHALL name the version of the decision it was made on. A 
 #### Scenario: Restored and edited meanwhile
 - **WHEN** a record was changed on the page, the stores were then restored from an earlier backup, and the record was edited again with `dmem edit`
 - **THEN** a change made on the page's copy is refused
+
+### Requirement: Views
+The page SHALL offer three views, named in its navigation: "Decisions" (every decision, the filters and the concern overview), "To review" (the unreviewed decisions that are not retracted, with how many wait shown in the navigation) and "Clean up" (the decisions no longer in effect, which can also be limited to those decided before a date). Each view SHALL say in one line what it holds and what to do there. "To review" and "Clean up" SHALL let decisions be selected, with a choice to select every decision shown, and act only on selected decisions that the list still shows.
+
+#### Scenario: Waiting for review
+- **WHEN** two decisions were stored as unreviewed and one of them is retracted
+- **THEN** "To review" lists the other one, and the navigation shows 1 next to it
+
+#### Scenario: Selection outside the filters
+- **WHEN** two decisions are selected in "Clean up" and a filter then hides one of them
+- **THEN** an action on the selection affects only the one still listed
+
+### Requirement: Review from the page
+A selected set of unreviewed decisions SHALL be confirmable or retractable in one action, each change made on the version the page showed, with the same effect as `dmem confirm` or `dmem retract`. The page SHALL report how many changed and name each one that did not, with why.
+
+#### Scenario: Confirm what was checked
+- **WHEN** two unreviewed decisions are selected in "To review" and confirmed
+- **THEN** both are confirmed, as after `dmem confirm`, and "To review" no longer lists them
+
+### Requirement: Delete for good from the page
+A decision SHALL be deletable for good from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names each decision with its project and status, says which are still in effect, and says that a backup will still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. When any chosen decision changed after the page showed it, nothing SHALL be deleted. When a project's part cannot be removed after another project's part was, the page SHALL say which were already deleted.
+
+#### Scenario: Delete retracted decisions
+- **WHEN** two retracted decisions of different projects are selected in "Clean up" and deleted for good
+- **THEN** neither can be found with `dmem show`, one backup folder was added, and the page names it
+
+#### Scenario: Changed meanwhile
+- **WHEN** a decision is chosen for deletion on the page and edited with `dmem edit` before the deletion is confirmed
+- **THEN** nothing is deleted, and the page says one of them changed and shows the current list
+
+#### Scenario: Replacement without what it replaced
+- **WHEN** a decision that superseded a kept decision is deleted alone
+- **THEN** nothing is deleted, and the page says to delete both or neither

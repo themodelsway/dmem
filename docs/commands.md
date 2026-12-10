@@ -71,9 +71,20 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 
 ## Browsing
 
-- `dmem ui` opens every project's decisions in your web browser: filters, the concerns of each project, related
-  decisions, and each decision in full. You can correct a decision there: edit a field, deprecate, retract, or link it
-  to another decision of the same project. Each change is stored exactly as the matching command would store it.
+- `dmem ui` opens every project's decisions in your web browser. It has three views:
+  - **Decisions**: every decision with filters, the concerns of each project, related decisions, and each decision in
+    full. The status filter starts at "In effect"; "No longer in effect" shows replaced, deprecated and retracted ones.
+    You can correct a decision there: edit a field, deprecate, retract, or link it to another decision of the same
+    project.
+  - **To review**: decisions an agent drew from past conversations and nobody has checked yet. Confirm, edit or
+    retract each one, or select several and confirm or retract them together.
+  - **Clean up**: decisions no longer in effect, optionally only those decided before a date. Select the ones you do
+    not need and delete them for good. The page asks first, then removes them exactly as `dmem prune ID… --apply`
+    does, after one backup, which it names; that backup still holds them until newer backups replace it or you
+    delete it. Any decision can also be deleted for good from its own record.
+
+  Each change is stored exactly as the matching command would store it, and a change to a decision that changed
+  elsewhere after the page showed it is refused.
 - To see what an agent in a project gets, run `dmem recall --status any` there.
 - The server listens on this machine only (127.0.0.1), on a free port (`--port N` to choose one). It prints one JSON
   line with the page address (`--format text` prints the bare address) and opens it unless `--no-open` is given.
@@ -154,7 +165,8 @@ any time.
   transaction that holds the project's store so no other session can write meanwhile, the decisions leave the shared
   store, they and every link to them are removed from the project's event log, and one `store.pruned` event records
   only the ids and filters. The backup still holds them: delete that backup
-  folder to remove them completely. A decision that replaced one that is kept cannot be pruned alone.
+  folder to remove them completely. A decision that replaced one that is kept cannot be pruned alone. The browser's
+  Clean up view does the same across projects (see Browsing).
 - `dmem topics merge logs logging` moves every decision of this project from `logs` (and the topics below it) to
   `logging`, one edit each.
 

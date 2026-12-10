@@ -145,5 +145,64 @@ class ChangedElsewhereTests(ApiCase):
         self.assertEqual(response.status_code, 409)
 
 
+class ReviewTests(ApiCase):
+    def unreviewed(self, title: str = "Drawn from a conversation"):
+        operations.record(self.a, sample_draft(title=title), review="unreviewed")
+        return next(i for i in self.owner_items() if i["title"] == title)
+
+    def test_confirm_from_the_page(self):
+        item = self.unreviewed()
+        response = self.change(item, "confirm")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["item"]["review"], "confirmed")
+        self.assertIn("confirmed", self.history_kinds(item["id"], self.a))
+
+    def test_confirm_after_an_edit_elsewhere_is_refused(self):
+        item = self.unreviewed()
+        self.json_of("edit", item["id"], "why", "Changed from the command line.", "--cwd", self.a)
+        response = self.change(item, "confirm")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.owner_item(item["id"])["review"], "unreviewed")
+
+
+class DeleteForGoodTests(ApiCase):
+    def delete(self, *items):
+        return post(client(), "/api/prune", {"items": [{"project_id": i["project_id"], "id": i["id"],
+                                                         "version": i["version"]} for i in items]})
+
+    def test_deletes_across_projects_with_one_backup(self):
+        mine = self.owner_item(self.record(self.a, title="Alpha, no longer needed")["id"])
+        theirs = self.owner_item(self.record(self.b, title="Beta, no longer needed")["id"])
+        kept = self.record(self.a, title="Alpha, kept")
+        before = len(list(base.backups_dir().glob("*before-prune*"))) if base.backups_dir().is_dir() else 0
+        response = self.delete(mine, theirs)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(sorted(response.json()["pruned"]), sorted([mine["id"], theirs["id"]]))
+        self.assertEqual(len(list(base.backups_dir().glob("*before-prune*"))), before + 1)
+        self.assertEqual([i["id"] for i in self.owner_items("any")], [kept["id"]])
+        self.assertEqual(self.dmem("show", mine["id"], "--cwd", self.a)[0], 1)
+
+    def test_a_decision_changed_since_it_was_seen_deletes_nothing(self):
+        item = self.owner_item(self.record(self.a)["id"])
+        other = self.owner_item(self.record(self.a, title="Second")["id"])
+        self.json_of("edit", item["id"], "why", "Changed from the command line.", "--cwd", self.a)
+        response = self.delete(other, item)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(len(self.owner_items("any")), 2)
+
+    def test_deleting_a_replacement_but_keeping_what_it_replaced_is_refused(self):
+        old = self.record(self.a, title="Old way")
+        new = self.record(self.a, title="New way")
+        self.json_of("link", new["id"], "--supersedes", old["id"], "--cwd", self.a)
+        response = self.delete(self.owner_item(new["id"]))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Prune both or neither", response.json()["error"])
+        self.assertEqual(len(self.owner_items("any")), 2)
+
+    def test_a_body_without_items_is_refused(self):
+        self.assertEqual(post(client(), "/api/prune", {}).status_code, 400)
+        self.assertEqual(post(client(), "/api/prune", {"items": []}).status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()
