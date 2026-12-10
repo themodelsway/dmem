@@ -69,11 +69,11 @@ def real_folder(written: str, workspace: str | Path) -> str:
     return os.path.realpath(Path(workspace) / base.user_path(written))
 
 
-def reachable(folder: str) -> bool:
-    """True when this process can list the folder (a sandbox or privacy denial shows only on a real attempt)."""
+def folder_accessible(folder: str) -> bool:
+    """True when this process can open the folder (a sandbox or privacy denial shows only on a real open, not in
+    `os.access` or `stat`)."""
     try:
-        with os.scandir(folder) as found:
-            next(found, None)
+        os.close(os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)))
     except OSError:
         return False
     return True
@@ -89,7 +89,7 @@ def checked(conn: sqlite3.Connection, workspace: str | Path, own_id: str | None)
         reason = ("not a folder dmem knows as a project" if project is None
                   else "this project itself" if project_id == own_id
                   else "it does not share its decisions" if project["sharing"] != "tech"
-                  else NOT_ACCESSIBLE if not reachable(folder) else None)
+                  else NOT_ACCESSIBLE if not folder_accessible(folder) else None)
         out.append(Referred(name, project_id, reason))
     return out
 
@@ -122,7 +122,7 @@ def proposed(conn: sqlite3.Connection, own_id: str | None) -> dict[str, str]:
         if project["id"] == own_id or project["sharing"] != "tech":
             continue
         folder = next((p["path"] for p in registry.paths(conn, project["id"])
-                       if reachable(p["path"]) and _still_its(p["path"], project["id"], known, conn)), None)
+                       if folder_accessible(p["path"]) and _still_its(p["path"], project["id"], known, conn)), None)
         if folder is not None:
             name = project["name"] if project["name"] not in out else f"{project['name']}-{project['id'][-4:]}"
             out[name] = base.hide_home(folder)
