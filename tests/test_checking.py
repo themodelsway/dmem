@@ -5,7 +5,7 @@ import unittest
 from dmem import checking
 from dmem.base import ToolError
 from tests.cli.support import CliCase
-from tests.support import sample_draft
+from tests.support import refer, sample_draft
 
 SAME_PROBLEM_OTHER_ANSWER = {"title": "Option B for sync: push from one server",
                              "problem": "How should records sync between nodes?",
@@ -83,6 +83,7 @@ class CheckCommandTests(CliCase):
         self.assertEqual(len(self.json_of("recall", "--cwd", self.a, "--status", "any")["items"]), 1)
 
     def test_shared_decision_of_another_project_is_labelled(self):
+        refer(self.a, self.b)
         self.record(self.b)
         out = self.check(self.a, SAME_PROBLEM_OTHER_ANSWER)
         self.assertEqual(out["items"][0]["origin"], "other-project")
@@ -93,6 +94,7 @@ class CheckCommandTests(CliCase):
         self.assertEqual(self.check(self.a, SAME_PROBLEM_OTHER_ANSWER)["items"], [])
 
     def test_current_project_wins_a_tie(self):
+        refer(self.a, self.b)
         self.record(self.b)
         mine = self.record(self.a)
         out = self.check(self.a, SAME_PROBLEM_OTHER_ANSWER)

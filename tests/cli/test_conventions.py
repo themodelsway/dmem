@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dmem import base
 from tests.cli.support import CliCase
-from tests.support import call, sample_draft
+from tests.support import call, sample_draft, refer
 from dmem.cli import main as cli
 
 
@@ -56,7 +56,7 @@ class OutputTests(CliCase):
 class InitAndStatusTests(CliCase):
     def test_second_init_keeps_data(self):
         self.record(self.a)
-        code, out, _ = self.dmem("init")
+        code, out, _ = self.dmem("init", "--cwd", self.a)
         self.assertEqual(code, 0)
         self.assertIn("Already set up", out)
         self.assertEqual(len(self.json_of("recall", "--cwd", self.a)["items"]), 1)
@@ -64,23 +64,40 @@ class InitAndStatusTests(CliCase):
     def test_dmem_home_override_writes_nothing_elsewhere(self):
         other = Path(tempfile.mkdtemp(prefix="dmem-other-"))
         os.environ["DMEM_HOME"] = str(other)
-        self.assertEqual(self.dmem("init")[0], 0)
+        self.assertEqual(self.dmem("init", "--cwd", self.a)[0], 0)
         self.assertTrue((other / "registry.sqlite").exists())
         self.assertTrue((other / "commons" / "store.sqlite").exists())
         self.assertTrue((other / "config.json").exists())
 
     def test_setup_states(self):
-        self.assertEqual(self.dmem("status", "--setup")[1], "ok\n")
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "ok\n")
         self.record(self.a)
         for path in base.commons_path().parent.glob("store.sqlite*"):
             path.unlink()
-        self.assertEqual(self.dmem("status", "--setup")[1], "ok\n")
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "ok\n")
         (pid,) = [p.name for p in base.projects_dir().iterdir()]
         store = base.project_store_path(pid)
         for extra in store.parent.glob("store.sqlite-*"):
             extra.unlink()
         store.write_bytes(store.read_bytes()[:100] + b"\x00" * 4000)
-        self.assertEqual(self.dmem("status", "--setup")[1], "store-error\n")
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "store-error\n")
+
+    def test_setup_checks_only_this_projects_store(self):
+        self.record(self.b)
+        (pid,) = [p.name for p in base.projects_dir().iterdir()]
+        store = base.project_store_path(pid)
+        for extra in store.parent.glob("store.sqlite-*"):
+            extra.unlink()
+        store.write_bytes(store.read_bytes()[:100] + b"\x00" * 4000)
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "ok\n")
+
+    def test_workspace_without_settings(self):
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.b)[1], "no-workspace\n")
+        code, out, err = self.dmem("init", "--cwd", self.b)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Referred", out)
+        self.assertEqual((self.b / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.b)[1], "ok\n")
 
     def test_fresh_machine(self):
         os.environ["DMEM_HOME"] = tempfile.mkdtemp(prefix="dmem-fresh-")
@@ -88,8 +105,11 @@ class InitAndStatusTests(CliCase):
 
     def test_status_summary(self):
         self.record(self.a)
+        self.record(self.b)
         info = self.json_of("status", "--cwd", self.a)
-        self.assertEqual((info["decisions"], info["shared_tech_decisions"], info["full_text"]), (1, 1, "fts5"))
+        self.assertEqual((info["decisions"], info["shared_tech_decisions"], info["full_text"]), (1, 0, "fts5"))
+        refer(self.a, self.b)
+        self.assertEqual(self.json_of("status", "--cwd", self.a)["shared_tech_decisions"], 1)
 
 
 class BackupTests(CliCase):

@@ -82,7 +82,7 @@ A text listing line SHALL show the short id, the decision date at its precision,
 - **THEN** it is included, because its month overlaps the range
 
 ### Requirement: Cross-project results come from the commons
-Items from other projects SHALL come only from the commons (project-isolation), so they are always shareable `tech` entries. From inside project B, naming project A with `--project` SHALL return only A's commons entries.
+Items from other projects SHALL come only from the commons (project-isolation), so they are always shareable `tech` entries, and only from the projects the workspace refers to that pass the checks on that run (project-isolation, Referred projects). From inside project B, naming a referred project A with `--project` SHALL return only A's commons entries; naming a project B does not refer to SHALL fail.
 
 #### Scenario: Naming another project
 - **WHEN** `dmem recall --project A` is run from inside project B
@@ -100,10 +100,10 @@ Items from other projects SHALL come only from the commons (project-isolation), 
 - **THEN** that decision is returned, and its replacement is not
 
 ### Requirement: Ranking without embeddings
-Recall results SHALL be ranked by a weighted score of text match (BM25), topic match, recency (with a half-life), being in the current project, and `confirmed` over `unreviewed`. The weights SHALL be read from `config.json`, with defaults written by `dmem init`.
+Recall results SHALL list the current project's decisions before other projects' decisions. Within each group they SHALL be ranked by a weighted score of text match (BM25), topic match, recency (with a half-life), and `confirmed` over `unreviewed`. The weights SHALL be read from `config.json`, with defaults written by `dmem init`.
 
 #### Scenario: Current project first
-- **WHEN** two decisions match a query equally, and one is in the current project
+- **WHEN** a decision of a referred project matches a query better than one of the current project
 - **THEN** the current project's decision is listed first
 
 ### Requirement: Budget and paging

@@ -119,7 +119,7 @@ def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str,
         _clear_leftovers(own)
         commons.remove_project(opened.commons, project["id"])
         commons.project_all(own, opened.commons, opened.registry, project)
-        caches.refresh(opened.registry.conn, opened.commons.conn, own.conn, project)
+        caches.refresh(opened.registry.conn, own.conn, project)
     return sorted(pruned), taken["folder"]
 
 
@@ -171,7 +171,7 @@ def link_folder(path: Path, ref: str) -> dict[str, Any]:
             _check_link_target(registry_store, found, project)
             events.append(conn, "project.path", project["id"], {"id": project["id"], "path": found.folder},
                           stores.applier("registry"))
-        caches.refresh(registry_store.conn, commons_store.conn, None, None)
+        caches.refresh(registry_store.conn, None, None)
         return {"project": project["name"], "path": base.hide_home(found.folder)}
     finally:
         registry_store.close()

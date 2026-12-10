@@ -22,7 +22,7 @@ Before a decision is recorded, show the earlier decisions closest to it, with th
 - **THEN** the number of decisions in the project is unchanged
 
 ### Requirement: Candidates
-Candidates SHALL be the accepted decisions with the same normalized problem statement as the draft (looked up directly, not through text search), plus those matching the draft's title, problem and decision text, plus those under any of the draft's topics. Decisions on the same problem SHALL come first, whatever their score, so `--budget` never drops one for a closer word match; then the score orders them. Ties in score SHALL put the current project first, then the newer decision.
+Candidates SHALL be the accepted decisions with the same normalized problem statement as the draft (looked up directly, not through text search), plus those matching the draft's title, problem and decision text, plus those under any of the draft's topics. Decisions on the same problem SHALL come first, whatever their score, so `--budget` never drops one for a closer word match; then the current project's decisions before other projects'; then the score orders them, and ties go to the newer decision. Other projects' candidates come only from the referred projects (project-isolation).
 
 #### Scenario: Same problem under a small budget
 - **WHEN** the project has a decision on the draft's exact problem with few shared words, another project shares a decision with many shared words and topics, and `dmem check - --budget 1` runs

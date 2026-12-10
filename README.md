@@ -15,6 +15,8 @@ pointers on prompts) work; installers come in a later release.
 - dmem sends nothing anywhere and calls no model; what it prints goes only to the agent session you run.
 - Technology decisions from projects that share them are copied into a separate shared store, without branch names,
   sources or people, so other projects can learn from them. A project can turn sharing off.
+- A workspace sees another project's shared decisions only when its `.dmem/config.toml` (never committed) refers to
+  that project, and only while the session can open that project's folder.
 - Every change is kept as an append-only event, so decisions are superseded or retracted, never silently rewritten.
 
 ## Development

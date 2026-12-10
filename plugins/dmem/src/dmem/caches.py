@@ -1,7 +1,7 @@
 """Small JSON files the plugin's hooks read instead of opening a store (session-hooks spec).
 
-`cache/index.json` holds every project's name, sharing setting and folders, and the topic counts of the commons by
-project. `cache/brief/<project id>.json` holds one project's own decision count, recent listing lines and topic
+`cache/index.json` holds every project's name, sharing setting, identity and folders (what the hooks need to tell
+a folder's project). `cache/brief/<project id>.json` holds one project's own decision count, recent listing lines and topic
 counts. Both are written from the stores a session already has open, so a refresh opens nothing more. A failed
 refresh never fails the command: the caches are a convenience and can be deleted at any time.
 """
@@ -31,12 +31,12 @@ def brief_path(project_id: str) -> Path:
     return cache_dir() / "brief" / f"{project_id}.json"
 
 
-def refresh(registry_conn: sqlite3.Connection, commons_conn: sqlite3.Connection,
-            own_conn: sqlite3.Connection | None, project: dict[str, Any] | None) -> None:
+def refresh(registry_conn: sqlite3.Connection, own_conn: sqlite3.Connection | None,
+            project: dict[str, Any] | None) -> None:
     """Rewrite the index (unless a newer snapshot is already there) and, when the session has a project store,
     that project's brief. Never raises."""
     try:
-        fresh = index(registry_conn, commons_conn)
+        fresh = index(registry_conn)
         if fresh["registry_seq"] >= _seq_on_disk():
             _write(cache_dir() / "index.json", fresh)
         if own_conn is not None and project is not None:
@@ -66,16 +66,6 @@ def _seq_on_disk() -> int:
     return value if isinstance(value, int) else 0
 
 
-def withdraw_index() -> None:
-    """Delete the index before a change that withdraws shared data (sharing turned off), so no hook can read the
-    old one afterwards; the change then writes a new one.
-
-    Raises:
-        OSError: the index exists and could not be deleted (the change must not go ahead).
-    """
-    (cache_dir() / "index.json").unlink(missing_ok=True)
-
-
 def clear() -> None:
     """Delete every cache file (after a restore or a full rebuild); they fill again as commands run."""
     shutil.rmtree(cache_dir(), ignore_errors=True)
@@ -89,22 +79,16 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-def index(registry_conn: sqlite3.Connection, commons_conn: sqlite3.Connection) -> dict[str, Any]:
+def index(registry_conn: sqlite3.Connection) -> dict[str, Any]:
     """What the hooks need to tell a folder's project by the same rule as the commands (`dmem.identity`): each
-    project's name, sharing, identity and folders, the project last seen at each folder, and the commons' accepted
-    topic counts by project. `registry_seq` orders snapshots, so an older one never replaces a newer one."""
+    project's name, sharing, identity and folders, and the project last seen at each folder. `registry_seq` orders snapshots, so an older one never replaces a newer one."""
     projects = {p["id"]: {"name": p["name"], "sharing": p["sharing"], "roots": p["roots"], "remote": p["remote"],
                           "strength": p["strength"],
                           "paths": [row["path"] for row in registry.paths(registry_conn, p["id"])]}
                 for p in registry.projects(registry_conn)}
     owners = {path: registry.by_path(registry_conn, path) for project in projects.values() for path in project["paths"]}
-    shared: dict[str, dict[str, int]] = {}
-    for key, project_id, count in commons_conn.execute("""SELECT et.topic_key, e.project_id, COUNT(*)
-            FROM entry_topics et JOIN entries e ON e.id = et.entry_id WHERE e.status = 'accepted'
-            GROUP BY et.topic_key, e.project_id"""):
-        shared.setdefault(key, {})[project_id] = count
     return {"version": VERSION, "registry_seq": (events.last(registry_conn) or (0, ""))[0], "projects": projects,
-            "owners": owners, "shared_topics": shared}
+            "owners": owners}
 
 
 def brief(own_conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:

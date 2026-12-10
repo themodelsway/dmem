@@ -7,7 +7,7 @@ import unittest
 
 from dmem import base
 from tests.cli.support import CliCase
-from tests.support import sample_draft
+from tests.support import refer, sample_draft
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@example.com", "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
@@ -25,6 +25,8 @@ class EndToEndTests(CliCase):
                          ["remote", "add", "origin", f"git@example.com:acme/{name}.git"]):
                 subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env={**GIT_ENV, "HOME": str(self.home)})
             self.repos[name] = repo
+        for name, repo in self.repos.items():
+            refer(repo, *(other for key, other in self.repos.items() if key != name))
         self.ids = self.seed()
 
     def put(self, repo, **changes):

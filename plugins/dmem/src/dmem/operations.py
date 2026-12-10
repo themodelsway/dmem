@@ -131,7 +131,7 @@ def writing_project(project_id: str) -> Iterator[Session]:
 def _refresh_caches(session: Session) -> None:
     """After a write session: rewrite the hook caches from the stores it has open (the project, commons, registry)."""
     current = registry.project(session.stores.registry.conn, session.project["id"]) or session.project
-    caches.refresh(session.stores.registry.conn, session.stores.commons.conn, session.own.conn, current)
+    caches.refresh(session.stores.registry.conn, session.own.conn, current)
 
 
 Place = Path | str
@@ -449,8 +449,6 @@ def set_sharing(ref: str, value: str) -> dict[str, Any]:
     registry_store, commons_store = stores.open_shared()
     try:
         project = project_by_ref(registry_store, ref)
-        if value == "none":
-            _withdraw_hints()
         if project["sharing"] != value:
             with registry_store.transaction(write=True) as conn:
                 events.append(conn, "project.updated", project["id"], {"id": project["id"], "field": "sharing",
@@ -464,23 +462,11 @@ def set_sharing(ref: str, value: str) -> dict[str, Any]:
                 commons.project_all(own, commons_store, registry_store, project)
             finally:
                 own.close()
-        caches.refresh(registry_store.conn, commons_store.conn, None, None)
+        caches.refresh(registry_store.conn, None, None)
         return project
     finally:
         registry_store.close()
         commons_store.close()
-
-
-def _withdraw_hints() -> None:
-    """Delete the hooks' index before sharing is turned off, so no hook keeps hinting at the project's topics.
-
-    Raises:
-        ToolError: the index could not be deleted; sharing is left as it was.
-    """
-    try:
-        caches.withdraw_index()
-    except OSError as exc:
-        raise ToolError(f"The hook cache could not be cleared ({exc}); sharing was not changed.") from exc
 
 
 def rebuild_all() -> int:

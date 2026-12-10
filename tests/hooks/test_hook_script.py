@@ -9,7 +9,7 @@ import unittest
 
 from tests.cli.support import CliCase
 from tests.hooks.support import HOOK, IDENTITY, run_hook
-from tests.support import PLUGIN_ROOT, needs_git
+from tests.support import PLUGIN_ROOT, needs_git, refer
 
 
 class SessionStartTests(CliCase):
@@ -101,12 +101,13 @@ class PromptHintTests(CliCase):
         result = run_hook("user-prompt", {"cwd": str(self.a), "prompt": "Rename this variable"}, self.home)
         self.assertEqual((result.returncode, result.stdout), (0, ""))
 
-    def test_shared_topic_of_another_project_is_reference_only(self):
+    def test_another_projects_topic_is_never_hinted_even_when_referred(self):
+        refer(self.a, self.b)
         self.record(self.a)
         self.record(self.b, topics=["caching"])
         self.json_of("recall", "--cwd", self.a)
         result = run_hook("user-prompt", {"cwd": str(self.a), "prompt": "add caching for lookups"}, self.home)
-        self.assertIn("Other projects made 1 technical decision on caching (reference only)", result.stdout)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
 
     def test_private_topic_of_another_project_never_shows(self):
         self.record(self.a)

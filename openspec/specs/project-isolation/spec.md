@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Keep each project's decisions physically separate, so that no business or project-specific information from one project can reach another project's agent. The only data that crosses projects is a derived, tech-only projection held in a separate commons store.
+Keep each project's decisions physically separate, so that no business or project-specific information from one project can reach another project's agent. The only data that crosses projects is a derived, tech-only projection held in a separate commons store, and a workspace reads it only for the projects it refers to.
 
 ## Requirements
 
@@ -43,8 +43,32 @@ A command answering for project B (record, show, recall, trace, export without `
 - **THEN** the files opened are B's store, the commons and the registry only, as checked in tests by recording every file the process opens
 
 #### Scenario: Naming another project
-- **WHEN** `dmem recall --project A` runs inside project B
+- **WHEN** `dmem recall --project A` runs inside project B, whose settings refer to A
 - **THEN** results come from A's entries in the commons only, and A's store is not opened
+
+### Requirement: Referred projects
+A workspace SHALL see other projects' shared tech decisions only from the projects named in its settings file, `.dmem/config.toml` in the project's folder, under `[referred-projects]` as `name = "folder"`. On every command, a referred project SHALL be used only when (1) its folder is the folder dmem last saw that project in, (2) its sharing is `tech`, and (3) the running process can open the folder (a real listing attempt, so the agent's sandbox decides). The commons query SHALL select no entry of any other project. The read commands (`recall`, `show`, `check`, `topics`, `trace`) SHALL accept `--refer-other-projects NAMES` (comma-separated, `none` for none) to use only those referred projects; a name not in the settings, or one that fails a check, SHALL be an error. A response SHALL list each referred project left out, with its reason, under `referred_skipped`. Without settings, a workspace SHALL see only its own decisions. The `.dmem` folder SHALL hold a `.gitignore` ignoring everything in it.
+
+This follows the agent host's folder permissions; it is not an enforcement boundary against a process that can read the data home directly.
+
+#### Scenario: Not referred
+- **WHEN** project B has shared tech decisions and project A's settings do not name B
+- **THEN** no read in A shows B's decisions, and `dmem recall --project B` in A fails, naming the settings
+
+#### Scenario: Folder the session cannot open
+- **WHEN** A refers to B, and the agent's sandbox denies reading B's folder
+- **THEN** reads in A show none of B's decisions, list `{"name": "B", "reason": "folder not accessible from this session"}` under `referred_skipped`, and `--refer-other-projects B` fails
+
+#### Scenario: Only this project
+- **WHEN** `--refer-other-projects none` is given
+- **THEN** only the current project's decisions are shown
+
+### Requirement: First workspace settings
+`dmem init` run in a project folder without settings SHALL write `.dmem/config.toml` and `.dmem/.gitignore`. It SHALL refer every other project whose sharing is `tech` and that has a folder the process can open and that the identity rule still gives to that project, and print the names it referred. It SHALL never change existing settings, and SHALL write none when the folder's `.dmem` is the data home itself.
+
+#### Scenario: Sandboxed first run
+- **WHEN** `dmem init` runs in project A under a sandbox that can read B's folder but not C's, and both share
+- **THEN** the settings refer to B and not to C
 
 ### Requirement: Owner commands are explicit
 Only commands that explicitly target other projects SHALL open their stores: `export --all`, `backup`, `restore`, `rebuild --all`, `project set` for the named project, and the owner view of the browser. Skills SHALL NOT use these flags.
@@ -105,7 +129,7 @@ When a decision becomes shareable or stops being shareable, the commons entries 
 - **THEN** the shared card of the first decision lists the dependency
 
 ### Requirement: Trust boundary
-dmem SHALL NOT send, sync or upload any data, and SHALL NOT call a model or a network service. Everything it prints (hook output, command output, harvest windows) goes to the agent session the user runs, which treats it like any file it reads and is governed by that agent host's own data handling. Within that boundary, dmem SHALL print only the current project's decisions and the commons entries visible to it, SHALL redact secrets from harvest windows, SHALL have the harvest skill ask before a first harvest reads a project's history, and the hooks SHALL print nothing when the project of a folder cannot be told for certain.
+dmem SHALL NOT send, sync or upload any data, and SHALL NOT call a model or a network service. Everything it prints (hook output, command output, harvest windows) goes to the agent session the user runs, which treats it like any file it reads and is governed by that agent host's own data handling. Within that boundary, dmem SHALL print only the current project's decisions and the commons entries of the referred projects visible to it, SHALL redact secrets from harvest windows, SHALL have the harvest skill ask before a first harvest reads a project's history, and the hooks SHALL print nothing when the project of a folder cannot be told for certain.
 
 #### Scenario: Docs state the boundary
 - **WHEN** the plugin README and the command reference are read

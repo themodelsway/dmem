@@ -3,7 +3,7 @@ import json
 
 from dmem import base
 from tests.harvest.support import HarvestCase, ask_and_answer, claude_record, write_lines
-from tests.support import opened_files, sample_draft
+from tests.support import git_checkout, needs_git, opened_files, refer, sample_draft
 
 
 class WindowsTests(HarvestCase):
@@ -88,6 +88,19 @@ class OwnershipTests(HarvestCase):
         (nested / ".git").mkdir(parents=True)
         self.transcript(nested, ask_and_answer(nested.resolve()))
         self.assertEqual(self.windows(self.a)["windows"], [])
+
+    def test_history_at_an_old_folder_now_another_projects_is_left_out(self):
+        old_place = self.home / "work" / "first"
+        needs_git(self, old_place, "git@example.com:acme/first.git")
+        self.record(old_place)
+        new_place = self.home / "work" / "first-moved"
+        old_place.rename(new_place)
+        self.record(new_place, title="Seen after the move")
+        git_checkout(old_place, "git@example.com:acme/other.git")
+        self.record(old_place, title="Another repository at the old folder")
+        self.transcript(old_place, ask_and_answer(old_place.resolve()))
+        self.assertEqual(self.windows(new_place)["windows"], [])
+        self.assertEqual(len(self.windows(old_place)["windows"]), 1)
 
     def test_a_subfolder_of_the_project_counts(self):
         inner = self.a / "src"
@@ -195,6 +208,7 @@ class PendingSupersedeTests(HarvestCase):
         self.assertEqual(self.status(original["id"]), "superseded")
 
     def test_rejecting_it_leaves_the_original_in_effect(self):
+        refer(self.b, self.a)
         original = self.record(self.a, title="Confirmed original")
         draft = self.ingest_superseding(original["id"])
         self.json_of("retract", draft["id"], "--cwd", self.a)

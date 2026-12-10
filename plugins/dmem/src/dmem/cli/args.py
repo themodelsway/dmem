@@ -19,6 +19,21 @@ def add_format(parser: argparse.ArgumentParser) -> None:
                         help="json (default, for agents) or text (for people)")
 
 
+def add_refer(parser: argparse.ArgumentParser) -> None:
+    """`--refer-other-projects NAMES`: only these referred projects (comma-separated; `none` for none)."""
+    parser.add_argument("--refer-other-projects", dest="refer", metavar="NAMES",
+                        help="only these of the workspace's referred projects, comma-separated (none: this project "
+                             "only); default: every referred project this session can open")
+
+
+def refer(args: argparse.Namespace) -> list[str] | None:
+    """The names given with `--refer-other-projects` ([] for `none`), or None when not given."""
+    if args.refer is None:
+        return None
+    names = [n.strip() for n in args.refer.split(",") if n.strip()]
+    return [] if names == ["none"] else names
+
+
 def folder(args: argparse.Namespace) -> Path:
     """The `--cwd` folder as a path."""
     return common.user_path(args.cwd)

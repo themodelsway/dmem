@@ -4,7 +4,7 @@ import random
 
 from dmem import base
 from tests.cli.support import CliCase
-from tests.support import opened_files
+from tests.support import opened_files, refer
 
 
 class FileAccessTests(CliCase):
@@ -22,6 +22,7 @@ class FileAccessTests(CliCase):
         return {p for p in seen if p.startswith(str(base.projects_dir()))}
 
     def test_viewer_commands_open_only_their_own_project_store(self):
+        refer(self.b, self.a)
         own = self.ids[self.b]
         commands = [("recall", "--cwd", self.b), ("recall", "--query", "choice", "--cwd", self.b),
                     ("recall", "--project", "alpha", "--cwd", self.b), ("show", own["id"], "--cwd", self.b),
@@ -97,6 +98,7 @@ class NoLeakTests(CliCase):
 
 class SharedLinkTests(CliCase):
     def test_link_to_a_decision_made_private_later_is_not_shown_and_trace_still_works(self):
+        refer(self.b, self.a)
         base_item = self.record(self.a, title="Base choice")
         top = self.record(self.a, title="Choice on top", links=[{"kind": "supersedes", "to": base_item["id"]}])
         self.json_of("edit", base_item["id"], "scope", "project", "--cwd", self.a)

@@ -7,9 +7,13 @@ arguments give status 2.
 
 ## Setting up
 
-- `dmem init` creates the data home (`~/.dmem`, or `DMEM_HOME`). Running it again changes nothing.
-- `dmem status` shows the data folder, this project's decision count and the number of shared tech decisions.
-- `dmem status --setup` prints one word: `ok`, `not-initialized` or `store-error`.
+- `dmem init` creates the data home (`~/.dmem`, or `DMEM_HOME`) and, when this workspace has none, its settings
+  (see [Referred projects](#referred-projects)). Running it again changes nothing.
+- `dmem status` shows the data folder, this project's decision count and the number of shared tech decisions visible
+  from the referred projects.
+- `dmem status --setup` prints one word: `ok`, `not-initialized`, `store-error` or `no-workspace` (this workspace has
+  no settings yet; `dmem init` writes them). It checks only the registry, the shared store and this project's store,
+  so another project's damaged store does not stop this one.
 
 ## Recording
 
@@ -37,7 +41,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 
 ## Finding
 
-- `dmem recall` lists this project's decisions, best first.
+- `dmem recall` lists this project's decisions, best first. Wherever other projects' decisions appear, this
+  project's come first.
 - `dmem recall --topic area-a --since 2026-11` filters by topic (topics below it included) and time; also `--until`,
   `--query TEXT`, `--problem TEXT`, `--status accepted|superseded|deprecated|retracted|any`, `--project P`.
   Filters combine. With `--query` or `--problem`, the 200 best text matches in each store are taken from the
@@ -59,6 +64,10 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   rather than inventing a near-duplicate.
 - `dmem trace 7F3K` shows a decision's supersedes chain, dependencies, and the same problem answered in other projects.
 - `dmem trace --topic area-a/item-b` shows where a topic first came up and what followed.
+- `recall`, `show`, `check`, `topics` and `trace` show other projects' shared decisions only from the referred
+  projects that pass the checks on that run. `--refer-other-projects backend,infra` uses only those (each must be
+  referred and usable, or the command fails); `--refer-other-projects none` shows this project only. A referred
+  project left out is named, with the reason, under `referred_skipped`.
 
 ## Browsing
 
@@ -106,7 +115,8 @@ cuts them into windows; the agent (with the `harvest-decisions` skill) decides w
   `~/.claude`) and Codex sessions (under `CODEX_HOME`, default `~/.codex`) whose recorded working folder is one of
   the project's folders or below one with no other git checkout in between, the sessions queued by the hooks, the
   project's agent memory files, its `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` (by section), and its OpenSpec
-  `design.md` files (by `###` heading). A transcript that records no working folder is left out, and an agent memory
+  `design.md` files (by `###` heading). A folder the project was seen in counts only while no other project has been
+  seen there since (a different repository at an old path has its own history). A transcript that records no working folder is left out, and an agent memory
   folder counts only when its transcripts show it is this project's (a folder name alone is not proof).
 - The project's own store remembers the windows handled and the files with nothing left, so a later run reads only
   what is new. Window ids do not depend on where the project's folder is, so a moved project keeps its progress.
@@ -123,13 +133,14 @@ nothing useful to say:
 
 - **Session start:** a brief of at most 8 lines: the project, how many decisions it has, the 5 most recent, and a
   line naming the two skills.
-- **Each prompt:** when the prompt names a topic with decisions, up to 3 lines with the topic, the count and the
-  ids. Topics shared by other projects are marked as reference only.
+- **Each prompt:** when the prompt names a topic of this project's decisions, up to 3 lines with the topic, the count
+  and the ids. Other projects' topics are never hinted: the hooks run outside the agent's sandbox, so they cannot
+  tell which referred projects the session may read.
 - **Session end:** one line in `harvest/queue.jsonl` in the data home (session id, transcript path, folder, time),
   for the harvest to read later.
 
 Every `dmem` command refreshes the caches in `cache/` from the stores it already has open: `index.json` (projects,
-folders, sharing, shared topic counts) and `brief/<project>.json` (one project's own decisions). `dmem rebuild --all`
+their identity, folders and sharing; no decisions or topics) and `brief/<project>.json` (one project's own decisions). `dmem rebuild --all`
 and `dmem restore` clear them, and the next command in a project fills its part again. The caches can be deleted at
 any time.
 
@@ -148,7 +159,8 @@ any time.
 
 ## Projects
 
-- `dmem project list` lists this project and the projects that share; `dmem project list --all` lists every project.
+- `dmem project list` lists this project and the referred projects visible here; `dmem project list --all` lists
+  every project.
 - `dmem project show alpha` shows a project's identity and every folder it was seen in.
 - `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely, from that
   moment on; `dmem project set alpha sharing tech` shares its technology decisions again.
@@ -162,11 +174,31 @@ any time.
   an `origin` joins the project it was last seen in; if it could belong to several, the command stops and asks for
   `git remote add origin URL`.
 
+## Referred projects
+
+A workspace sees other projects' shared tech decisions only from the projects its settings file refers to:
+`.dmem/config.toml` in the project's folder. `.dmem/.gitignore` ignores the whole folder, so it is never committed.
+
+```toml
+[referred-projects]
+backend = "~/work/backend"
+infra = "../infra"
+```
+
+- A folder may start with `~` or be relative to the workspace. The name is a label for `--refer-other-projects`.
+- On every command, a referred project is used only when its folder is the folder dmem last saw that project in, the
+  project shares (`sharing tech`), and the folder can be opened from the running session. `dmem` runs inside the
+  agent's sandbox, so a folder the agent may not read is left out. This follows the agent host's folder permissions;
+  it does not stop a process that can read the data home directly.
+- The first `dmem init` in a workspace writes the file, referring every other sharing project whose folder it can
+  open and that is still that project's, and prints their names. It never changes an existing file; edit it to add
+  or remove projects. Without the file a workspace sees only its own decisions.
+
 ## What crosses projects
 
 Each project has its own store. Business and project-specific decisions (`scope: project`) never leave it. Technology
 decisions (`scope: tech`) of projects that share are copied into a separate shared store, without thread names,
-sources or people, and only that store is read when another project looks across.
+sources or people, and only that store is read when another project looks across, for the projects it refers to.
 
 dmem sends nothing anywhere and calls no model or network service. Its output (hook lines, command output, harvest
 windows) goes to the agent session that runs it, which is governed by that agent host's own data handling: that is

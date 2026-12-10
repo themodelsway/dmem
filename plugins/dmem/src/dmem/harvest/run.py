@@ -55,10 +55,16 @@ def stamp(path: Path) -> list[int]:
 
 
 def roots_of(view: queries.View, cwd: Path) -> tuple[str, list[str]]:
-    """(the project's current folder, every folder it was seen in), all as real paths."""
+    """(the project's current folder, every folder it was seen in that is still its own), all as real paths.
+
+    A folder where another project has been seen since (a different repository now at an old path) is left out,
+    because its history may be that project's.
+    """
     folder = os.path.realpath(projects.resolve(cwd).folder)
     project = view.project
-    seen = [p["path"] for p in registry.paths(view.stores.registry.conn, project["id"])] if project else []
+    conn = view.stores.registry.conn
+    seen = [p["path"] for p in registry.paths(conn, project["id"])
+            if registry.by_path(conn, p["path"]) == project["id"]] if project else []
     return folder, list(dict.fromkeys([folder, *(os.path.realpath(p) for p in seen)]))
 
 

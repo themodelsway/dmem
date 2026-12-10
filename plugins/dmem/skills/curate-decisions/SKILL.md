@@ -18,6 +18,12 @@ removes for good and is for content the user does not want kept at all.
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
     > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
+  - `no-workspace`: run `dmem init` (it writes this workspace's `.dmem/config.toml`, never committed), then tell the
+    user in one line, with the names it printed:
+    > I set up this workspace's decision memory; it may refer to these other projects: <names>. Say if you
+    > want that changed.
+
+    To change it, edit `[referred-projects]` in `.dmem/config.toml`.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:

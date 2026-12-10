@@ -43,11 +43,13 @@ repository.
 
 Decisions are stored on the user's own computer, in `~/.dmem` (or the folder named by `DMEM_HOME`), with one
 file per project. Business and project-specific decisions never leave their project's file. Only technology decisions
-from projects that share them are copied into a separate shared store, without branch names, sources or people.
+from projects that share them are copied into a separate shared store, without branch names, sources or people. A
+workspace sees them only from the projects its `.dmem/config.toml` refers to, and only while the session can open
+that project's folder; `dmem init` writes that file the first time, referring the projects it can open.
 
 The plugin sends nothing anywhere and calls no model or network service. What it prints (the session brief, prompt
 hints, command output and harvest windows) goes to the agent session you run, which treats it like any file it reads;
 what happens to that session's context is governed by your agent host's own data handling. So the plugin prints only
-the current project's decisions and the technology decisions other projects share, redacts secrets from harvest
+the current project's decisions and the technology decisions of the projects it refers to, redacts secrets from harvest
 excerpts, asks before a first harvest reads a project's history, and shows no brief when it cannot tell for certain
 which project a folder belongs to.

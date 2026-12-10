@@ -30,16 +30,19 @@ def _seen(conn: sqlite3.Connection, event: Event) -> None:
     d = event["data"]
     conn.execute("""INSERT INTO projects(id, name, roots, remote, strength, sharing, first_seen)
         VALUES(?, ?, ?, ?, ?, 'tech', ?)""", (d["id"], d["name"], dump(d["roots"]), d.get("remote"), d["strength"], event["at"]))
-    _path(conn, d["id"], d["path"], event["at"])
+    _path(conn, d["id"], d["path"], event)
 
 
-def _path(conn: sqlite3.Connection, project_id: str, path: str, at: str) -> None:
-    conn.execute("""INSERT INTO paths(project_id, path, first_seen, last_seen) VALUES(?, ?, ?, ?)
-        ON CONFLICT(project_id, path) DO UPDATE SET last_seen = excluded.last_seen""", (project_id, path, at, at))
+def _path(conn: sqlite3.Connection, project_id: str, path: str, event: Event) -> None:
+    """Record that a project was seen at a folder; the event's number orders sightings within the same second."""
+    at = event["at"]
+    conn.execute("""INSERT INTO paths(project_id, path, first_seen, last_seen, last_seq) VALUES(?, ?, ?, ?, ?)
+        ON CONFLICT(project_id, path) DO UPDATE SET last_seen = excluded.last_seen, last_seq = excluded.last_seq""",
+                 (project_id, path, at, at, event["seq"]))
 
 
 def _path_event(conn: sqlite3.Connection, event: Event) -> None:
-    _path(conn, event["data"]["id"], event["data"]["path"], event["at"])
+    _path(conn, event["data"]["id"], event["data"]["path"], event)
 
 
 def _updated(conn: sqlite3.Connection, event: Event) -> None:
@@ -75,12 +78,12 @@ def project(conn: sqlite3.Connection, project_id: str) -> dict[str, Any] | None:
 
 def paths(conn: sqlite3.Connection, project_id: str) -> list[dict[str, Any]]:
     """The folders a project was seen in, most recently seen first; the first one is current."""
-    rows = conn.execute("SELECT path, first_seen, last_seen FROM paths WHERE project_id = ? ORDER BY last_seen DESC, path",
+    rows = conn.execute("SELECT path, first_seen, last_seen FROM paths WHERE project_id = ? ORDER BY last_seen DESC, last_seq DESC, path",
                         (project_id,)).fetchall()
     return [{"path": r[0], "first_seen": r[1], "last_seen": r[2], "current": n == 0} for n, r in enumerate(rows)]
 
 
 def by_path(conn: sqlite3.Connection, path: str) -> str | None:
     """The id of the project last seen at exactly this folder, or None."""
-    row = conn.execute("SELECT project_id FROM paths WHERE path = ? ORDER BY last_seen DESC LIMIT 1", (path,)).fetchone()
+    row = conn.execute("SELECT project_id FROM paths WHERE path = ? ORDER BY last_seen DESC, last_seq DESC LIMIT 1", (path,)).fetchone()
     return row[0] if row else None

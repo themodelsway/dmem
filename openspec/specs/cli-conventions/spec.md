@@ -68,18 +68,22 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 - **THEN** the registry, commons and config are created under `/tmp/x`, and nothing is created under `~/.dmem`
 
 ### Requirement: Idempotent init
-`dmem init` SHALL create the data home, the registry, the commons store and a default `config.json`. Project stores SHALL be created when a project is first used. Running `init` again SHALL change nothing and keep all data.
+`dmem init` SHALL create the data home, the registry, the commons store and a default `config.json`, and the current workspace's settings when it has none (project-isolation, First workspace settings). Project stores SHALL be created when a project is first used. Running `init` again SHALL change nothing and keep all data.
 
 #### Scenario: Second init
 - **WHEN** `dmem init` is run on a home that already has recorded decisions
 - **THEN** it exits 0, reports that the home already exists, and every decision is still present
 
 ### Requirement: Setup state for skills
-`dmem status --setup` SHALL print exactly one word: `ok`, `not-initialized` or `store-error`. Without `--setup`, `dmem status` SHALL report the data path and, for the current project, its decision count, plus the number of shared tech decisions in the commons.
+`dmem status --setup` SHALL print exactly one word: `ok`, `not-initialized`, `store-error` or `no-workspace` (the workspace has no `.dmem/config.toml`). It SHALL open only the registry, the commons and the current project's store, so a damaged store of another project never stops this one. Without `--setup`, `dmem status` SHALL report the data path and, for the current project, its decision count, plus the number of shared tech decisions visible from the referred projects.
 
 #### Scenario: Fresh machine
 - **WHEN** `dmem status --setup` is run before `dmem init`
 - **THEN** it prints `not-initialized` and exits 0
+
+#### Scenario: Another project's store damaged
+- **WHEN** only another project's store fails SQLite's integrity check
+- **THEN** `dmem status --setup` in this project prints `ok`
 
 #### Scenario: Damaged store
 - **WHEN** the current project's store fails SQLite's integrity check

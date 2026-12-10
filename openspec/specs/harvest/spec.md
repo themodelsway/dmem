@@ -22,11 +22,15 @@ Turn the decisions already made in a project (in agent transcripts and sessions,
 - **THEN** no window comes from it
 
 ### Requirement: Source ownership
-A conversation SHALL be a source of the project only when the working folder it records is one of the project's folders, or below one with no other git checkout in between. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
+A conversation SHALL be a source of the project only when the working folder it records is one of the project's folders, or below one with no other git checkout in between. A folder the project was seen in SHALL count only while no other project has been seen there since, because a different repository at an old path has its own history. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
 
 #### Scenario: Same lossy folder name
 - **WHEN** two folders `a-b` and `a_b` exist, the first is a project, and Claude Code's folder for that name holds a transcript and memory of the second
 - **THEN** harvest in the first returns no window from them
+
+#### Scenario: Old folder now another repository's
+- **WHEN** project A moved away from a folder, and another repository has since been used as a project at that folder
+- **THEN** harvest in A returns no window from conversations at that folder
 
 #### Scenario: Nested repository
 - **WHEN** a transcript's working folder is a git checkout inside the project's folder

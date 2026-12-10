@@ -14,7 +14,7 @@ The plugin SHALL ship two skills, `recall-decisions` and `capture-decision`, eac
 - **THEN** both `SKILL.md` files exist, and each has a `name` equal to its folder and a non-empty `description`
 
 ### Requirement: Shared preflight
-Both skills SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder and how to run `dmem` from the project folder. It SHALL also say to check `dmem status --setup` first and what to do for each answer: continue on `ok`, run `dmem init` and say so on `not-initialized`, and tell the user and stop on `store-error` or when uv is missing.
+Both skills SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder and how to run `dmem` from the project folder. It SHALL also say to check `dmem status --setup` first and what to do for each answer: continue on `ok`, run `dmem init` and say so on `not-initialized`, run `dmem init` and name the referred projects it printed on `no-workspace`, and tell the user and stop on `store-error` or when uv is missing.
 
 #### Scenario: Copies drift
 - **WHEN** the preflight block in one skill differs from the other

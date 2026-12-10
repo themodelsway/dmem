@@ -27,10 +27,10 @@ def _row(view: queries.View, project: dict[str, Any], counts: dict[str, int]) ->
 
 
 def cmd_list(args: argparse.Namespace) -> None:
-    """The current project and the projects that share; with --all, every project."""
+    """The current project and the referred projects visible here; with --all, every project."""
     with queries.reading(shared.folder(args)) as view:
         known = registry.projects(view.stores.registry.conn)
-        visible = [p for p in known if args.all or p["id"] == view.project_id or p["sharing"] == "tech"]
+        visible = [p for p in known if args.all or p["id"] == view.project_id or p["id"] not in view.hidden]
         counts = _counts(view, args.all)
         items = [_row(view, p, counts) for p in visible]
         response = {"dmem": 1, "kind": "project-list", "items": items}

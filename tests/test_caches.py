@@ -1,10 +1,8 @@
 """session-hooks spec: the caches `dmem` writes for the hooks (`dmem/caches.py`)."""
 import json
-from unittest import mock
 
 from dmem import caches
 from tests.cli.support import CliCase
-from tests.hooks.support import run_hook
 
 
 def read(path):
@@ -25,14 +23,14 @@ class CacheTests(CliCase):
         self.assertIn("Second choice", brief["lines"][0])
         self.assertEqual(brief["topics"]["area-a/item-a"]["count"], 2)
 
-    def test_index_lists_projects_paths_and_shared_topics(self):
+    def test_index_lists_projects_and_paths_but_no_decisions(self):
         self.record(self.a)
         self.record(self.b, topics=["area-b"])
         index = read(caches.cache_dir() / "index.json")
         names = {p["name"]: p for p in index["projects"].values()}
         self.assertEqual(set(names), {"alpha", "beta"})
         self.assertTrue(names["beta"]["paths"][0].endswith("beta"))
-        self.assertEqual(sum(index["shared_topics"]["area-b"].values()), 1)
+        self.assertNotIn("area-b", json.dumps(index))
 
     def test_private_decision_stays_out_of_every_cache_for_another_project(self):
         self.record(self.a)
@@ -44,11 +42,10 @@ class CacheTests(CliCase):
             self.assertNotIn("area-c", text)
             self.assertNotIn("Private beta plan", text)
 
-    def test_unshared_project_leaves_the_shared_topics(self):
+    def test_index_follows_the_sharing_setting(self):
         self.record(self.b, topics=["area-b"])
         self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none")[0], 0)
         index = read(caches.cache_dir() / "index.json")
-        self.assertNotIn("area-b", index["shared_topics"])
         self.assertEqual({p["name"]: p["sharing"] for p in index["projects"].values()}["beta"], "none")
 
     def test_retract_leaves_the_brief(self):
@@ -70,16 +67,6 @@ class CacheTests(CliCase):
         caches.cache_dir().write_text("not a folder", encoding="utf-8")
         self.record(self.a)
         self.assertEqual(self.dmem("recall", "--cwd", self.a)[0], 0)
-
-    def test_sharing_off_hides_the_hints_even_when_the_cache_cannot_be_written(self):
-        self.record(self.a)
-        self.record(self.b, topics=["caching"])
-        self.json_of("recall", "--cwd", self.a)
-        prompt = {"cwd": str(self.a), "prompt": "add caching for lookups"}
-        self.assertIn("caching", run_hook("user-prompt", prompt, self.home).stdout)
-        with mock.patch.object(caches, "_write", side_effect=OSError("disk full")):
-            self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none")[0], 0)
-        self.assertEqual(run_hook("user-prompt", prompt, self.home).stdout, "")
 
     def test_an_older_snapshot_never_replaces_a_newer_index(self):
         self.record(self.a)

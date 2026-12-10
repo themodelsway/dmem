@@ -3,7 +3,7 @@ import json
 
 from dmem import render
 from tests.cli.support import CliCase
-from tests.support import fixed_time
+from tests.support import fixed_time, refer
 
 ENSURE = "No business or project-specific details from other projects are merged into this project or your memory."
 DIRECTION = "only for tech and reasoning reference"
@@ -25,6 +25,7 @@ class ContractStringTests(CliCase):
         self.assertNotIn("project", item)
 
     def test_other_project_items_are_labelled_and_ensure_appears_once(self):
+        refer(self.a, self.b)
         self.record(self.a)
         self.record(self.b, title="Beta sync choice")
         out = self.json_of("recall", "--cwd", self.a, "--topic", "area-a")
@@ -37,6 +38,7 @@ class ContractStringTests(CliCase):
         self.assertEqual(json.dumps(out).count('"ensure"'), 1)
 
     def test_text_form(self):
+        refer(self.a, self.b)
         self.record(self.a)
         self.record(self.b, title="Beta sync choice")
         code, out, _ = self.dmem("recall", "--cwd", self.a, "--topic", "area-a/item-a", "--format", "text")
@@ -73,6 +75,7 @@ class FilterTests(CliCase):
         self.assertEqual(titles, ["Stance in March"])
 
     def test_current_project_ranks_first(self):
+        refer(self.a, self.b)
         self.record(self.b, title="Queue choice", decided_at="2026-11-01")
         self.record(self.a, title="Queue choice", decided_at="2026-11-01")
         items = self.json_of("recall", "--cwd", self.a, "--query", "sync")["items"]
@@ -90,6 +93,7 @@ class FilterTests(CliCase):
         del code
 
     def test_naming_another_project_reads_its_commons_entries_only(self):
+        refer(self.a, self.b)
         self.record(self.b, title="Beta tech")
         self.record(self.b, title="Beta pricing", scope="project")
         items = self.json_of("recall", "--cwd", self.a, "--project", "beta")["items"]
@@ -114,6 +118,7 @@ class TraceTests(CliCase):
         self.assertEqual([i["title"] for i in back["sections"]["superseded_by"]], ["B", "C"])
 
     def test_same_problem_elsewhere(self):
+        refer(self.a, self.b)
         mine = self.record(self.a)
         self.record(self.b, title="Beta answer")
         out = self.json_of("trace", mine["id"], "--cwd", self.a)
@@ -129,6 +134,7 @@ class TraceTests(CliCase):
         self.assertEqual([i["title"] for i in out["items"]], ["Later"])
 
     def test_first_context_in_another_project_names_only_the_project(self):
+        refer(self.a, self.b)
         self.record(self.b, title="Beta first", decided_at="2026-01-01", topics=["area-a/item-b"], thread="secret-thread")
         self.record(self.a, title="Alpha later", decided_at="2026-02-01", topics=["area-a/item-b"])
         out = self.json_of("trace", "--topic", "area-a/item-b", "--cwd", self.a)
@@ -196,6 +202,7 @@ class ShowManyTests(CliCase):
 
 class TopicsTests(CliCase):
     def test_own_and_shared_topics_with_counts(self):
+        refer(self.a, self.b)
         self.record(self.a, topics=["area-a/item-a"])
         self.record(self.a, topics=["area-a/item-a", "area-d"])
         self.record(self.b, topics=["area-b"])

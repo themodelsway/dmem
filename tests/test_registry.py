@@ -21,6 +21,18 @@ class RegistryTests(StoreCase):
         self.assertEqual(names, ["alpha", "beta"])
         self.assertEqual(remotes, ["example.com/acme/alpha", "example.com/acme/beta"])
 
+    def test_the_later_project_seen_at_a_folder_owns_it_within_the_same_second(self):
+        store = stores.open_store(base.registry_path(), "registry")
+        try:
+            for seq, project in ((1, "P-FIRST"), (2, "P-SECOND")):
+                registry.apply(store.conn, {"seq": seq, "id": f"E{seq}", "v": 1, "at": "2026-11-01T10:00:00+00:00",
+                                            "type": "project.seen", "subject": project,
+                                            "data": {"id": project, "name": project, "roots": [], "strength": "weak",
+                                                     "path": "/work/shared-folder"}})
+            self.assertEqual(registry.by_path(store.conn, "/work/shared-folder"), "P-SECOND")
+        finally:
+            store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

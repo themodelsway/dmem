@@ -13,7 +13,7 @@ import sqlite3
 from typing import Final
 
 KINDS: Final[tuple[str, ...]] = ("project", "registry", "commons")
-VERSION: Final[dict[str, int]] = {"project": 2, "registry": 1, "commons": 1}
+VERSION: Final[dict[str, int]] = {"project": 2, "registry": 2, "commons": 1}
 
 EVENTS: Final[str] = """
 CREATE TABLE IF NOT EXISTS events(
@@ -81,7 +81,8 @@ REGISTRY_DERIVED: Final[dict[str, str]] = {
     "projects": """CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, roots TEXT NOT NULL,
       remote TEXT, strength TEXT NOT NULL, sharing TEXT NOT NULL, first_seen TEXT NOT NULL)""",
     "paths": """CREATE TABLE paths(project_id TEXT NOT NULL REFERENCES projects(id), path TEXT NOT NULL,
-      first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, PRIMARY KEY(project_id, path))""",
+      first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, last_seq INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(project_id, path))""",
 }
 
 REGISTRY_INDEXES: Final[str] = "CREATE INDEX paths_path ON paths(path);"

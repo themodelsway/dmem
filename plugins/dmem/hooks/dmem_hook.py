@@ -108,29 +108,16 @@ def own_hints(brief: dict[str, Any], prompt_words: set[str]) -> list[str]:
     return out
 
 
-def shared_hints(index: dict[str, Any], project_id: str, prompt_words: set[str], skip: set[str]) -> list[str]:
-    """Hint lines for topics that other sharing projects decided (as reference only), leaving out the `skip` keys."""
-    sharing = {pid for pid, p in index.get("projects", {}).items() if p.get("sharing") == "tech" and pid != project_id}
-    out = []
-    for key, by_project in sorted(index.get("shared_topics", {}).items()):
-        count = sum(n for pid, n in by_project.items() if pid in sharing)
-        if count and key not in skip and matches(key, prompt_words):
-            out.append(f"Other projects made {count} technical decision{'s' if count != 1 else ''} on {key} "
-                       "(reference only). The recall-decisions skill can list them.")
-    return out
-
-
 def user_prompt(cwd: str, prompt: str, home: Path) -> list[str]:
-    """At most HINT_LINES lines naming decided topics the prompt touches: own topics first, then shared ones."""
+    """At most HINT_LINES lines naming this project's decided topics the prompt touches. Other projects' topics are
+    never hinted: the hook runs outside the agent's sandbox, so it cannot tell which of them the session may read."""
     index = read_json(home / "cache" / "index.json") or {}
     project_id = project_of(cwd, index)
     if not project_id or not prompt:
         return []
     prompt_words = words(prompt)
     brief = read_json(home / "cache" / "brief" / f"{project_id}.json") or {}
-    own = own_hints(brief, prompt_words)
-    shared = shared_hints(index, project_id, prompt_words, set(brief.get("topics", {})))
-    return (own + shared)[:HINT_LINES]
+    return own_hints(brief, prompt_words)[:HINT_LINES]
 
 
 def session_end(payload: dict[str, Any], home: Path) -> None:

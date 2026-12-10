@@ -8,7 +8,7 @@ from unittest import mock
 from dmem import base, curation, stores
 from tests.cli.support import CliCase
 from tests.hooks.support import run_hook
-from tests.support import git_checkout
+from tests.support import git_checkout, refer
 
 PHRASE = "zebra-crossing-phrase"
 
@@ -36,6 +36,7 @@ class PruneTests(CliCase):
         self.assertEqual(len(self.json_of("recall", "--status", "any", "--cwd", self.a)["items"]), 3)
 
     def test_pruned_for_good(self):
+        refer(self.b, self.a)
         gone = self.record(self.a, title="Holds a phrase", why=f"Because of {PHRASE}.")
         self.record(self.a, title="Kept")
         self.json_of("recall", "--cwd", self.b)

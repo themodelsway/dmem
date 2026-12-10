@@ -170,6 +170,7 @@ def text(response: dict[str, Any]) -> str:
         out.append(f"(+{response.get('remaining', 0)} more: {response['more']})")
     if response.get("note"):
         out.append(response["note"])
+    out += [f"(left out {r['name']}: {r['reason']})" for r in response.get("referred_skipped") or []]
     if not out:
         out.append("No topics yet." if response["kind"] == "topics" else "No decisions found.")
     return "\n".join(out) + "\n"

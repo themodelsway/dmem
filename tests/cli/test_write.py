@@ -8,7 +8,7 @@ from unittest import mock
 
 from dmem import backup, base, operations, stores
 from tests.cli.support import CliCase
-from tests.support import sample_draft
+from tests.support import sample_draft, refer
 
 
 class RecordTests(CliCase):
@@ -110,6 +110,7 @@ class LedgerTests(CliCase):
             holder.close()
 
     def test_reader_does_not_wait_when_the_commons_is_behind_and_locked(self):
+        refer(self.b, self.a)
         self.record(self.a)
         with mock.patch.object(operations, "_project_changes", side_effect=RuntimeError("stopped")):
             self.assertEqual(self.dmem("record", "-", "--cwd", self.a, stdin=json.dumps(sample_draft(title="Behind")))[0], 1)
@@ -300,6 +301,7 @@ class ConfirmTests(CliCase):
         self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["review"], "unreviewed")
 
     def test_confirm_reaches_the_commons_and_survives_rebuild(self):
+        refer(self.b, self.a)
         decision_id = self.unreviewed(self.a)
         self.json_of("confirm", decision_id, "--cwd", self.a)
         self.assertEqual(self.json_of("recall", "--cwd", self.b, "--topic", "area-a")["items"][0]["review"], "confirmed")

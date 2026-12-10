@@ -56,7 +56,7 @@ class OutputContractTests(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.fake_home), "DMEM_HOME": str(self.fake_home / ".dmem")}
         self.project = self.fake_home / "work" / "alpha"
         self.project.mkdir(parents=True)
-        self.assertEqual(run(["init"], self.env).returncode, 0)
+        self.assertEqual(run(["init", "--cwd", str(self.project)], self.env).returncode, 0)
         done = run(["record", "-", "--cwd", str(self.project)], self.env, json.dumps(sample_draft()))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.short = json.loads(done.stdout)["items"][0]["short"]
@@ -70,7 +70,7 @@ class OutputContractTests(unittest.TestCase):
                 json.loads(done.stdout)
 
     def test_no_output_shows_the_home_folder(self):
-        outputs = [run(argv, self.env) for argv in (["init"], ["status", "--cwd", str(self.project)],
+        outputs = [run(argv, self.env) for argv in (["init", "--cwd", str(self.project)], ["status", "--cwd", str(self.project)],
                                                      ["project", "list", "--cwd", str(self.project)],
                                                      ["show", "ZZZZ", "--cwd", str(self.project)])]
         for done in outputs:

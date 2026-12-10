@@ -109,7 +109,7 @@ WEB_MODULES = "starlette", "uvicorn"
 PROBE = """
 import sys
 from dmem.cli import main
-main.main(["init"])
+main.main(["init", "--cwd", sys.argv[1]])
 for argv in (["recall", "--cwd", sys.argv[1]], ["status"]):
     main.main(argv)
 try:

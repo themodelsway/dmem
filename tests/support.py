@@ -207,3 +207,11 @@ class StoreCase(HomeCase):
         self.b.mkdir(parents=True)
         self.git = repos(fake_repo(self.a, ["ROOT-A"], "git@example.com:acme/alpha.git"),
                          fake_repo(self.b, ["ROOT-B"], "https://example.com/acme/beta"))
+
+
+def refer(workspace: Path, *others: Path) -> None:
+    """Make `workspace` refer to the projects at `others` (its `.dmem/config.toml`), each named by its folder."""
+    folder = Path(workspace) / ".dmem"
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = "".join(f'"{Path(o).name}" = "{Path(o).as_posix()}"\n' for o in others)
+    (folder / "config.toml").write_text("[referred-projects]\n" + lines, encoding="utf-8")

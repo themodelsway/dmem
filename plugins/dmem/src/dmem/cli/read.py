@@ -11,8 +11,9 @@ from dmem.base import ToolError, UsageError
 from dmem.cli import args as shared
 
 STATUSES = ("accepted", "superseded", "deprecated", "retracted", "any")
-RECALL_OPTIONS = (("project", "--project"), ("topic", "--topic"), ("problem", "--problem"), ("query", "--query"),
-                  ("since", "--since"), ("until", "--until"), ("as_of", "--as-of"))
+RECALL_OPTIONS = (("refer", "--refer-other-projects"), ("project", "--project"), ("topic", "--topic"),
+                  ("problem", "--problem"), ("query", "--query"), ("since", "--since"), ("until", "--until"),
+                  ("as_of", "--as-of"))
 
 
 def period(text: str | None, flag: str) -> tuple[str, str] | None:
@@ -53,18 +54,25 @@ def next_page(args: argparse.Namespace) -> str:
     return " ".join(shlex.quote(p) for p in parts)
 
 
+def skipped(response: dict[str, Any], view: queries.View) -> dict[str, Any]:
+    """The response with `referred_skipped` (name and reason of each referred project left out) when any was."""
+    if view.skipped:
+        response["referred_skipped"] = [{"name": r.name, "reason": r.reason} for r in view.skipped]
+    return response
+
+
 def cmd_recall(args: argparse.Namespace) -> None:
     """Ranked decisions by project, topic, problem, text, time or status."""
     filters = search.Filters(query=args.query, problem=args.problem, topic=args.topic,
                              since=period(args.since, "--since"), until=period(args.until, "--until"),
                              as_of=period(args.as_of, "--as-of"), status=args.status, review=args.review)
-    with queries.reading(shared.folder(args)) as view:
+    with queries.reading(shared.folder(args), refer=shared.refer(args)) as view:
         rows = queries.recall_rows(view, filters, args.project)
         start = (args.page - 1) * args.budget
         page = rows[start:start + args.budget]
         remaining = max(0, len(rows) - start - len(page))
-        response = render.envelope("recall", view.project, queries.to_items(view, page),
-                                   next_page(args) if remaining else None)
+        response = skipped(render.envelope("recall", view.project, queries.to_items(view, page),
+                                           next_page(args) if remaining else None), view)
     response["remaining"] = remaining
     shared.show(response, args.format)
 
@@ -75,7 +83,7 @@ def cmd_show(args: argparse.Namespace) -> None:
     Raises:
         ToolError: any id is unknown or ambiguous; nothing is shown, and each bad id gets its own line.
     """
-    with queries.reading(shared.folder(args)) as view:
+    with queries.reading(shared.folder(args), refer=shared.refer(args)) as view:
         rows, problems = [], []
         for id_text in dict.fromkeys(args.ids):
             try:
@@ -85,29 +93,30 @@ def cmd_show(args: argparse.Namespace) -> None:
         if problems:
             raise ToolError("\n".join(problems))
         cards = [queries.card(view, row, args.history) for row in rows]
-        shared.show(render.envelope("show", view.project, cards), args.format)
+        shared.show(skipped(render.envelope("show", view.project, cards), view), args.format)
 
 
 def cmd_check(args: argparse.Namespace) -> None:
     """The accepted decisions closest to a draft (stored nowhere), best first, each with its match."""
     from dmem import checking  # pylint: disable=import-outside-toplevel
     draft = checking.read_draft(common.read_json_arg(args.input))
-    with queries.reading(shared.folder(args)) as view:
+    with queries.reading(shared.folder(args), refer=shared.refer(args)) as view:
         found = queries.candidate_rows(view, checking.draft_text(draft), draft["topics"], draft["problem"])
         rows = checking.ranked(draft, found)
         page = rows[:args.budget]
         items = queries.to_items(view, page)
         for item, row in zip(items, page, strict=True):
             item["match"] = row["match"]
-        response = render.envelope("check", view.project, items)
+        response = skipped(render.envelope("check", view.project, items), view)
     shared.show(response, args.format)
 
 
 def cmd_topics(args: argparse.Namespace) -> None:
     """The topic keys this project can see, with the number of accepted decisions under each."""
-    with queries.reading(shared.folder(args)) as view:
+    with queries.reading(shared.folder(args), refer=shared.refer(args)) as view:
         found = queries.topic_counts(view, args.prefix)
-        response = render.envelope("topics", view.project, [], topics=[{"topic": k, "count": n} for k, n in found])
+        response = skipped(render.envelope("topics", view.project, [],
+                                           topics=[{"topic": k, "count": n} for k, n in found]), view)
     shared.show(response, args.format)
 
 
@@ -125,13 +134,14 @@ def cmd_trace(args: argparse.Namespace) -> None:
     """A decision's chain and neighbours, or where a topic first came up and what followed."""
     if bool(args.id) == bool(args.topic):
         raise UsageError("give either a decision ID or --topic T")
-    with queries.reading(shared.folder(args)) as view:
+    with queries.reading(shared.folder(args), refer=shared.refer(args)) as view:
         if args.id:
             row = queries.find(view, args.id)
             response = render.envelope("trace", view.project, [queries.card(view, row)],
                                        sections=_sections(view, row, args.depth))
         else:
             response = _topic_trace(view, args)
+        skipped(response, view)
     shared.show(response, args.format)
 
 
@@ -160,7 +170,7 @@ def cmd_export(args: argparse.Namespace) -> None:
     if args.all:
         items = queries.all_cards()
     else:
-        with queries.reading(shared.folder(args)) as view:
+        with queries.reading(shared.folder(args), refer=[]) as view:
             if view.project is None:
                 raise ToolError("This folder is not a known project. Use --all -o FILE to export everything.")
             items = queries.own_cards(view)
@@ -213,6 +223,7 @@ def register(sub: Any) -> None:
     for name in ("recall", "show", "trace", "topics", "check"):
         shared.add_cwd(sub.choices[name])
         shared.add_format(sub.choices[name])
+        shared.add_refer(sub.choices[name])
     p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files")
     p.add_argument("--format", choices=("jsonl", "md", "adr"), default="jsonl")
     p.add_argument("--all", action="store_true", help="every project (owner; needs -o)")

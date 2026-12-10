@@ -14,7 +14,7 @@ class CliCase(HomeCase):
         self.b = self.home / "work" / "beta"
         self.a.mkdir(parents=True)
         self.b.mkdir(parents=True)
-        code, _, err = self.dmem("init")
+        code, _, err = self.dmem("init", "--cwd", self.a)
         assert code == 0, err
 
     def dmem(self, *argv: object, stdin: str | None = None) -> tuple[int, str, str]:

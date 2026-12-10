@@ -1,9 +1,10 @@
 """The read path: what the current project can see, ranked and shaped for output.
 
 A read opens only the current project's store (when it has one), the commons and the registry. Items from other
-projects always come from the commons, so they are always shareable tech decisions. Commons entries of a project
-whose sharing is now `none` are never shown, even while the commons still holds them, and links between entries
-are shown only when both ends are visible.
+projects always come from the commons, so they are always shareable tech decisions, and only from the projects this
+workspace refers to (`dmem.workspace`) that pass the checks on this run: the folder is still theirs, they share, and
+the folder can be opened from this session. Commons entries of every other project are never selected, and links
+between entries are shown only when both ends are visible.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from dmem import base, caches, commons, config, ids, operations, project_store, projects, registry, render, search, stores
+from dmem import workspace
 from dmem.base import ToolError
 from dmem.projects import GitRunner
 from dmem.stores import Stores
@@ -26,6 +28,7 @@ class View:
     stores: Stores
     project: dict[str, Any] | None
     hidden: frozenset[str] = frozenset()   # projects whose commons entries this view never shows
+    skipped: tuple[workspace.Referred, ...] = ()   # referred projects left out on this run, with the reason
 
     @property
     def project_id(self) -> str | None:
@@ -34,8 +37,15 @@ class View:
 
 
 @contextmanager
-def reading(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[View]:
-    """A read session for the project of `cwd` (no project is registered or created by a read)."""
+def reading(cwd: Path, git: GitRunner = projects.run_git, refer: list[str] | None = None) -> Iterator[View]:
+    """A read session for the project of `cwd` (no project is registered or created by a read).
+
+    Other projects are visible only when this workspace refers to them and they pass the checks on this run; with
+    `refer`, only those names (none for `[]`).
+
+    Raises:
+        ToolError: a name in `refer` is not referred, or cannot be used on this run.
+    """
     operations.require_init()
     identity = projects.resolve(cwd, git)
     registry_store, commons_store = stores.open_shared()
@@ -51,8 +61,11 @@ def reading(cwd: Path, git: GitRunner = projects.run_git) -> Iterator[View]:
     with stores.open_for(project_id) as opened:
         if opened.own is not None and project is not None:
             _catch_up(opened, project)
-        yield View(opened, project, _hidden(opened.registry, project_id))
-        caches.refresh(opened.registry.conn, opened.commons.conn, opened.own.conn if opened.own else None, project)
+        found = workspace.checked(opened.registry.conn, identity.folder, project_id)
+        shown = workspace.visible(found, refer)
+        skipped = tuple(r for r in found if r.reason is not None and (refer is None or r.name in refer))
+        yield View(opened, project, _hidden(opened, shown), skipped)
+        caches.refresh(opened.registry.conn, opened.own.conn if opened.own else None, project)
 
 
 def _catch_up(opened: Stores, project: dict[str, Any]) -> None:
@@ -66,11 +79,12 @@ def _catch_up(opened: Stores, project: dict[str, Any]) -> None:
         pass                                      # the next command in this project catches up instead
 
 
-def _hidden(registry_store: stores.Store, project_id: str | None) -> frozenset[str]:
-    """The projects whose commons entries a view never shows: its own (read from its store) and every project whose
-    sharing is `none` now, whatever the commons still holds."""
-    unshared = {p["id"] for p in registry.projects(registry_store.conn) if p["sharing"] == "none"}
-    return frozenset(unshared | ({project_id} if project_id else set()))
+def _hidden(opened: Stores, shown: frozenset[str]) -> frozenset[str]:
+    """The projects whose commons entries a view never shows: every project but the referred ones in `shown` (its
+    own included, which is read from its store)."""
+    known = {p["id"] for p in registry.projects(opened.registry.conn)}
+    known |= {r[0] for r in opened.commons.conn.execute("SELECT DISTINCT project_id FROM entries")}
+    return frozenset(known - shown)
 
 
 # ---------------------------------------------------------------- rows
@@ -116,6 +130,9 @@ def is_unfiltered(f: search.Filters) -> bool:
 def recall_rows(view: View, f: search.Filters, project_ref: str | None) -> list[dict[str, Any]]:
     """Every row a recall matches, ranked best first."""
     target = operations.project_by_ref(view.stores.registry, project_ref) if project_ref else None
+    if target is not None and target["id"] != view.project_id and target["id"] in view.hidden:
+        raise ToolError(f"Project {target['name']} is not visible here: this workspace does not refer to it, or it "
+                        f"cannot be referred now (see [{workspace.SECTION}] in {workspace.FOLDER}/{workspace.FILE}).")
     if target is not None and target["id"] != view.project_id:
         f.project_id = target["id"]
         rows = _commons_rows(view, f)
@@ -127,9 +144,10 @@ def recall_rows(view: View, f: search.Filters, project_ref: str | None) -> list[
 
 
 def rows_ranked(rows: list[dict[str, Any]], topic: str | None) -> list[dict[str, Any]]:
-    """Rows in recall order."""
+    """Rows in recall order: this project's decisions first, each group by score."""
     from dmem import ranking  # pylint: disable=import-outside-toplevel  # keeps import light for hooks later
-    return ranking.rank(rows, topic, config.load()["ranking"], base.now())
+    ranked = ranking.rank(rows, topic, config.load()["ranking"], base.now())
+    return sorted(ranked, key=lambda r: r["origin"] != render.THIS)
 
 
 def candidate_rows(view: View, text: str | None, topic_keys: list[str],

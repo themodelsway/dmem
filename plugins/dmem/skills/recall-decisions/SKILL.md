@@ -17,6 +17,12 @@ Earlier decisions are defaults: follow them, or depart from them on purpose and 
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
     > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
+  - `no-workspace`: run `dmem init` (it writes this workspace's `.dmem/config.toml`, never committed), then tell the
+    user in one line, with the names it printed:
+    > I set up this workspace's decision memory; it may refer to these other projects: <names>. Say if you
+    > want that changed.
+
+    To change it, edit `[referred-projects]` in `.dmem/config.toml`.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
@@ -46,6 +52,11 @@ Lines ending in `(reference only: <project>)` and items with `direction_of_use` 
 Use them only for technical reasoning: what worked, what failed, and why. Never carry that project's business,
 product or domain details into this project, its files, or your memory. When the output starts with the `ensure`
 line, follow it.
+
+They come only from the projects this workspace refers to (its `.dmem/config.toml`) that this session can open.
+When the user wants this project only, add `--refer-other-projects none`; when they name other projects, add
+`--refer-other-projects <names>` (comma-separated) and keep it on the follow-up `show` and `trace` calls. If a
+response lists `referred_skipped`, tell the user once which project was left out and why.
 
 ## When the user asks
 
