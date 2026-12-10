@@ -76,5 +76,14 @@ The plugin sends nothing anywhere and calls no model or network service. What it
 hints, command output and harvest windows) goes to the agent session you run, which treats it like any file it reads;
 what happens to that session's context is governed by your agent host's own data handling. So the plugin prints only
 the current project's decisions and the technology decisions of the projects it refers to, redacts secrets from harvest
-excerpts, asks before a first harvest reads a project's history, and shows no brief in a folder that is not set up.
+excerpts, asks before a first harvest shows any of a project's history to the agent, and shows no brief in a folder
+that is not set up. Before asking, the harvest reads the history on your computer only to count it; the count is all
+the agent sees.
 The folder check is not an operating-system boundary: anything that can read `~/.dmem` can read every project.
+
+The hooks are run by the agent host itself, not by the agent, so they work under the host's hook permissions rather
+than the agent's sandbox: once you trust or enable them, the current project's brief and topic hints reach the
+session even where the agent's own commands could not read the data home. To keep the skills but turn off the brief
+and hints: in Codex, do not trust the dmem hooks; in Claude Code, `"disableAllHooks": true` in settings turns off
+every hook, dmem's included. The harvest queue then stays empty, and harvest still finds sessions in the agents'
+own history.

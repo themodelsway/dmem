@@ -35,8 +35,9 @@ has said yes.
 
 ## 1. Estimate first
 
-Run `dmem harvest scan`. It counts windows and characters per source, without any text. Before reading any window
-in a project for the first time, ask, giving the count and the kinds of source, for example:
+Run `dmem harvest scan`. It reads the history on this computer only to count windows and characters per source,
+and shows you no text. Before reading any window in a project for the first time, ask, giving the count and the
+kinds of source, for example:
 > There are 34 moments in this project's history (agent transcripts, agent memory, instruction files) that may hold
 > decisions. I'd read short, redacted excerpts of them in this session and note the ones that do. Go ahead?
 

@@ -73,7 +73,7 @@ Window text SHALL have private keys, common API key and token formats, password 
 - **THEN** no part of the value is in the window text
 
 ### Requirement: Scan before reading
-`dmem harvest scan` SHALL report, for each source kind, the number of files, windows not yet done and characters, without printing any window text.
+`dmem harvest scan` SHALL report, for each source kind, the number of files, windows not yet done and characters, without printing any window text. Scanning reads the project's sources on the user's computer to count them; it SHALL show the agent only the counts, and the harvest skill's first-harvest question is permission to show the agent excerpts, not to read the files locally.
 
 #### Scenario: Estimate
 - **WHEN** the project has 3 undone windows from one transcript
