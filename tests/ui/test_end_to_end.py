@@ -52,6 +52,7 @@ class EndToEndTests(CliCase):
     def test_changes_from_the_page_reach_the_history(self):
         gamma = self.home / "work" / "gamma"
         gamma.mkdir(parents=True)
+        self.dmem("init", "--cwd", gamma)
         first = self.record(self.a, title="Queue in the database", decided_at="2026-03-02")
         later = self.record(self.a, title="Retry failed jobs", decided_at="2026-04-10")
         self.record(self.b, title="Short-lived tokens")

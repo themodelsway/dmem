@@ -1,72 +1,58 @@
-"""The registry store: project identities, the folders each project was seen in, and sharing settings.
+"""The registry part of the database: the projects, and which folder is bound to which project.
 
-It holds no decision content. Changes are events (`project.seen`, `project.path`, `project.updated`).
+It holds no decision content. Changes are events (`project.created`, `folder.bound`, `folder.unbound`, `project.updated`). A folder is
+bound to one project at a time, by its real path; only `dmem init`, `dmem project link` and the browser bind one.
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from collections.abc import Callable
 from typing import Any, Final
 
-from dmem.events import Event, dump
+from dmem.events import Event
 
 SHARING: Final[tuple[str, ...]] = ("tech", "none")
+UPDATABLE: Final[tuple[str, ...]] = ("sharing", "name")
 
 
-def apply(conn: sqlite3.Connection, event: Event) -> None:
-    """Apply one registry event to the derived tables.
-
-    Raises:
-        ValueError: the event type is unknown to this version.
-    """
-    handler = HANDLERS.get(event["type"])
-    if handler is None:
-        raise ValueError(f"unknown event type {event['type']!r} in the registry")
-    handler(conn, event)
+def _created(conn: sqlite3.Connection, event: Event) -> None:
+    conn.execute("INSERT OR IGNORE INTO projects(id, name, sharing, first_seen) VALUES(?, ?, 'tech', ?)",
+                 (event["project"], event["data"]["name"], event["at"]))
 
 
-def _seen(conn: sqlite3.Connection, event: Event) -> None:
-    d = event["data"]
-    conn.execute("""INSERT INTO projects(id, name, roots, remote, strength, sharing, first_seen)
-        VALUES(?, ?, ?, ?, ?, 'tech', ?)""", (d["id"], d["name"], dump(d["roots"]), d.get("remote"), d["strength"], event["at"]))
-    _path(conn, d["id"], d["path"], event)
+def _bound(conn: sqlite3.Connection, event: Event) -> None:
+    """Bind a folder to the event's project (a folder bound before to another project moves over)."""
+    conn.execute("""INSERT INTO folders(path, project_id, bound_at, seq) VALUES(?, ?, ?, ?)
+        ON CONFLICT(path) DO UPDATE SET project_id = excluded.project_id, bound_at = excluded.bound_at,
+        seq = excluded.seq""", (event["data"]["path"], event["project"], event["at"], event["seq"]))
 
 
-def _path(conn: sqlite3.Connection, project_id: str, path: str, event: Event) -> None:
-    """Record that a project was seen at a folder; the event's number orders sightings within the same second."""
-    at = event["at"]
-    conn.execute("""INSERT INTO paths(project_id, path, first_seen, last_seen, last_seq) VALUES(?, ?, ?, ?, ?)
-        ON CONFLICT(project_id, path) DO UPDATE SET last_seen = excluded.last_seen, last_seq = excluded.last_seq""",
-                 (project_id, path, at, at, event["seq"]))
-
-
-def _path_event(conn: sqlite3.Connection, event: Event) -> None:
-    _path(conn, event["data"]["id"], event["data"]["path"], event)
+def _unbound(conn: sqlite3.Connection, event: Event) -> None:
+    """Release a folder that is gone (a moved folder's old path), when it is still bound to the event's project."""
+    conn.execute("DELETE FROM folders WHERE path = ? AND project_id = ?", (event["data"]["path"], event["project"]))
 
 
 def _updated(conn: sqlite3.Connection, event: Event) -> None:
     d = event["data"]
-    if d["field"] not in ("sharing", "remote", "name"):
+    if d["field"] not in UPDATABLE:
         raise ValueError(f"project field {d['field']!r} cannot be updated")
-    conn.execute(f"UPDATE projects SET {d['field']} = ? WHERE id = ?", (d["value"], d["id"]))
+    conn.execute(f"UPDATE projects SET {d['field']} = ? WHERE id = ?", (d["value"], event["project"]))
 
 
 HANDLERS: Final[dict[str, Callable[[sqlite3.Connection, Event], None]]] = {
-    "project.seen": _seen, "project.path": _path_event, "project.updated": _updated,
+    "project.created": _created, "folder.bound": _bound, "folder.unbound": _unbound,
+    "project.updated": _updated,
 }
 
 
 # ---------------------------------------------------------------- reading
 
 def _project(row: sqlite3.Row) -> dict[str, Any]:
-    out = {k: row[k] for k in row.keys()}
-    out["roots"] = json.loads(out["roots"])
-    return out
+    return {k: row[k] for k in row.keys()}
 
 
 def projects(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Every known project, oldest first."""
+    """Every project, oldest first (the browser and whole-file maintenance only)."""
     return [_project(r) for r in conn.execute("SELECT * FROM projects ORDER BY first_seen, id")]
 
 
@@ -76,14 +62,19 @@ def project(conn: sqlite3.Connection, project_id: str) -> dict[str, Any] | None:
     return _project(row) if row else None
 
 
-def paths(conn: sqlite3.Connection, project_id: str) -> list[dict[str, Any]]:
-    """The folders a project was seen in, most recently seen first; the first one is current."""
-    rows = conn.execute("SELECT path, first_seen, last_seen FROM paths WHERE project_id = ? ORDER BY last_seen DESC, last_seq DESC, path",
+def folders(conn: sqlite3.Connection, project_id: str) -> list[dict[str, Any]]:
+    """The folders bound to a project, most recently bound first; the first one is current."""
+    rows = conn.execute("SELECT path, bound_at FROM folders WHERE project_id = ? ORDER BY seq DESC",
                         (project_id,)).fetchall()
-    return [{"path": r[0], "first_seen": r[1], "last_seen": r[2], "current": n == 0} for n, r in enumerate(rows)]
+    return [{"path": r[0], "bound_at": r[1], "current": n == 0} for n, r in enumerate(rows)]
 
 
 def by_path(conn: sqlite3.Connection, path: str) -> str | None:
-    """The id of the project last seen at exactly this folder, or None."""
-    row = conn.execute("SELECT project_id FROM paths WHERE path = ? ORDER BY last_seen DESC, last_seq DESC LIMIT 1", (path,)).fetchone()
+    """The id of the project bound to exactly this folder, or None."""
+    row = conn.execute("SELECT project_id FROM folders WHERE path = ?", (path,)).fetchone()
     return row[0] if row else None
+
+
+def bindings(conn: sqlite3.Connection) -> dict[str, str]:
+    """{folder: project id} for every bound folder (for the hooks' cache)."""
+    return {r[0]: r[1] for r in conn.execute("SELECT path, project_id FROM folders")}

@@ -17,10 +17,10 @@ Record the decision once the choice is settled, not while it is still open. One 
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
     > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
-  - `no-workspace`: run `dmem init` (it writes this workspace's `.dmem/config.toml`, never committed), then tell the
-    user in one line, with the names it printed:
-    > I set up this workspace's decision memory; it may refer to these other projects: <names>. Say if you
-    > want that changed.
+  - `no-workspace`: run `dmem init` (it binds this folder to its project and writes `.dmem/config.toml`, never
+    committed), then tell the user in one line, with the project it printed:
+    > I set up this workspace's decision memory as project <name>. It sees no other project until you add one to
+    > this workspace's settings.
 
     To change it, edit `[referred-projects]` in `.dmem/config.toml`.
   - `store-error`: stop using the memory for this session and tell the user:

@@ -156,7 +156,7 @@ A decision SHALL be deprecable with an optional note, retractable after a confir
 - **THEN** nothing changes, and the page says links stay within one project
 
 ### Requirement: Changes made elsewhere
-A change from the page SHALL name the version of the decision it was made on. A version SHALL be opaque, SHALL be read together with the card it belongs to from one state of the store, SHALL change with every event that changes the decision, including a confirmation that supersedes it, and SHALL never repeat after a restore. When the decision changed after that version, for example through a `dmem` command or an agent, the change SHALL be refused, the decision left as it is, and the page SHALL show the current record.
+A change from the page SHALL name the version of the decision it was made on. A version SHALL be opaque, SHALL be read together with the card it belongs to from one state of the database, SHALL change with every event that changes the decision, including a confirmation that supersedes it, and SHALL never repeat after a restore. When the decision changed after that version, for example through a `dmem` command or an agent, the change SHALL be refused, the decision left as it is, and the page SHALL show the current record.
 
 #### Scenario: Edited from the command line meanwhile
 - **WHEN** a record is open on the page, its why is changed with `dmem edit`, and the page then saves a new why
@@ -167,7 +167,7 @@ A change from the page SHALL name the version of the decision it was made on. A 
 - **THEN** a change to the open record is refused, and the page shows it as superseded
 
 #### Scenario: Restored and edited meanwhile
-- **WHEN** a record was changed on the page, the stores were then restored from an earlier backup, and the record was edited again with `dmem edit`
+- **WHEN** a record was changed on the page, the database was then restored from an earlier backup, and the record was edited again with `dmem edit`
 - **THEN** a change made on the page's copy is refused
 
 ### Requirement: Views
@@ -189,7 +189,7 @@ A selected set of unreviewed decisions SHALL be confirmable or retractable in on
 - **THEN** both are confirmed, as after `dmem confirm`, and "To review" no longer lists them
 
 ### Requirement: Delete for good from the page
-A decision SHALL be deletable for good from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names each decision with its project and status, says which are still in effect, and says that a backup will still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. When any chosen decision changed after the page showed it, nothing SHALL be deleted. When a project's part cannot be removed after another project's part was, the page SHALL say which were already deleted.
+A decision SHALL be deletable for good from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names each decision with its project and status, says which are still in effect, and says that a backup will still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
 
 #### Scenario: Delete retracted decisions
 - **WHEN** two retracted decisions of different projects are selected in "Clean up" and deleted for good

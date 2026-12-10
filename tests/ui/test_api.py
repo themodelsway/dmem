@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from dmem import base, operations, project_store
+from dmem import base, operations, ledger
 from dmem.ui import api
 from tests.cli.support import CliCase
 from tests.support import sample_draft
@@ -129,16 +129,16 @@ class ChangedElsewhereTests(ApiCase):
 
     def test_a_card_and_its_version_come_from_one_state(self):
         decision_id = self.record(self.a)["id"]
-        real, edited = project_store.links_of, []
+        real, edited = ledger.links_of, []
 
-        def edit_midway(conn, wanted):
+        def edit_midway(conn, project_id, wanted):
             if not edited:
                 edited.append(1)
                 operations.edit(self.a, decision_id, "why", "Edited while the card was read.")
-            return real(conn, wanted)
+            return real(conn, project_id, wanted)
 
         project_id = self.owner_item(decision_id)["project_id"]
-        with mock.patch.object(project_store, "links_of", side_effect=edit_midway):
+        with mock.patch.object(ledger, "links_of", side_effect=edit_midway):
             item = api.owner_item(project_id, decision_id)
         self.assertNotEqual(item["why"], "Edited while the card was read.")
         response = self.change(item, "edit", field="why", value="Edited on the page.")

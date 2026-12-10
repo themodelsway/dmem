@@ -1,9 +1,10 @@
-"""Small JSON files the plugin's hooks read instead of opening a store (session-hooks spec).
+"""Small JSON files the plugin's hooks read instead of opening the database (session-hooks spec).
 
-`cache/index.json` holds every project's name, sharing setting, identity and folders (what the hooks need to tell
-a folder's project). `cache/brief/<project id>.json` holds one project's own decision count, recent listing lines and topic
-counts. Both are written from the stores a session already has open, so a refresh opens nothing more. A failed
-refresh never fails the command: the caches are a convenience and can be deleted at any time.
+`cache/index.json` holds every bound folder with its project id (what the hooks need to tell a folder's project by
+the commands' own rule, `dmem.identity`). `cache/brief/<project id>.json` holds one
+project's own decision count, recent listing lines and topic counts. Both are written from the database a command
+already has open. A failed refresh never fails the command: the caches are a convenience and can be deleted at any
+time.
 """
 from __future__ import annotations
 
@@ -14,9 +15,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import base, events, ids, registry, render
+from dmem import base, events, ids, ledger, registry, render
 
-VERSION: Final[int] = 1
+VERSION: Final[int] = 2
 BRIEF_LINES: Final[int] = 5
 TOPIC_IDS: Final[int] = 3
 
@@ -31,36 +32,35 @@ def brief_path(project_id: str) -> Path:
     return cache_dir() / "brief" / f"{project_id}.json"
 
 
-def refresh(registry_conn: sqlite3.Connection, own_conn: sqlite3.Connection | None,
-            project: dict[str, Any] | None) -> None:
-    """Rewrite the index (unless a newer snapshot is already there) and, when the session has a project store,
-    that project's brief. Never raises."""
+def refresh(conn: sqlite3.Connection, project: dict[str, Any] | None) -> None:
+    """Rewrite the index (unless a newer snapshot is already there) and, for a command's own project, its brief.
+    Never raises."""
     try:
-        fresh = index(registry_conn)
-        if fresh["registry_seq"] >= _seq_on_disk():
+        fresh = index(conn)
+        if fresh["seq"] >= _seq_on_disk():
             _write(cache_dir() / "index.json", fresh)
-        if own_conn is not None and project is not None:
-            _write(brief_path(project["id"]), _snapshot(own_conn, project))
+        if project is not None:
+            _write(brief_path(project["id"]), _snapshot(conn, project))
     except (OSError, sqlite3.Error, ValueError):
         pass                                      # the caches are a convenience; the command goes on
 
 
-def _snapshot(own_conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
+def _snapshot(conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
     """The brief read in one read transaction, so a decision committed meanwhile by another session is either
     wholly in it or wholly out (joins the caller's transaction when there is one)."""
-    if own_conn.in_transaction:
-        return brief(own_conn, project)
-    own_conn.execute("BEGIN")
+    if conn.in_transaction:
+        return brief(conn, project)
+    conn.execute("BEGIN")
     try:
-        return brief(own_conn, project)
+        return brief(conn, project)
     finally:
-        own_conn.execute("COMMIT")
+        conn.execute("COMMIT")
 
 
 def _seq_on_disk() -> int:
-    """The registry sequence number of the index on disk (0 when there is none or it cannot be read)."""
+    """The event sequence number of the index on disk (0 when there is none or it cannot be read)."""
     try:
-        value = json.loads((cache_dir() / "index.json").read_text(encoding="utf-8")).get("registry_seq", 0)
+        value = json.loads((cache_dir() / "index.json").read_text(encoding="utf-8")).get("seq", 0)
     except (OSError, ValueError, AttributeError):
         return 0
     return value if isinstance(value, int) else 0
@@ -79,30 +79,22 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-def index(registry_conn: sqlite3.Connection) -> dict[str, Any]:
-    """What the hooks need to tell a folder's project by the same rule as the commands (`dmem.identity`): each
-    project's name, sharing, identity and folders, and the project last seen at each folder. `registry_seq` orders snapshots, so an older one never replaces a newer one."""
-    projects = {p["id"]: {"name": p["name"], "sharing": p["sharing"], "roots": p["roots"], "remote": p["remote"],
-                          "strength": p["strength"],
-                          "paths": [row["path"] for row in registry.paths(registry_conn, p["id"])]}
-                for p in registry.projects(registry_conn)}
-    owners = {path: registry.by_path(registry_conn, path) for project in projects.values() for path in project["paths"]}
-    return {"version": VERSION, "registry_seq": (events.last(registry_conn) or (0, ""))[0], "projects": projects,
-            "owners": owners}
+def index(conn: sqlite3.Connection) -> dict[str, Any]:
+    """What the hooks need to tell a folder's project: every bound folder with its project id. `seq` orders
+    snapshots, so an older one never replaces a newer one."""
+    return {"version": VERSION, "seq": (events.last(conn) or (0, ""))[0], "folders": registry.bindings(conn)}
 
 
-def brief(own_conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
+def brief(conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
     """One project's own accepted decisions: the count, the most recent as listing lines, and topic counts."""
-    rows = own_conn.execute("""SELECT id, title, decided_at, precision, decided_by, approved_by, status, review,
-        primary_topic FROM decisions WHERE status = 'accepted' ORDER BY decided_start DESC, id DESC""").fetchall()
-    shorts = ids.short_forms([r[0] for r in own_conn.execute("SELECT id FROM decisions")])
+    pid = project["id"]
+    rows = ledger.accepted_recent(conn, pid)
+    shorts = ids.short_forms(ledger.decision_ids(conn, ledger.Scope(own=(pid,))))
     lines = [render.line({**dict(row), "short": shorts[row["id"]], "origin": render.THIS,
                           "topics": [row["primary_topic"]] if row["primary_topic"] else []})
              for row in rows[:BRIEF_LINES]]
     topics: dict[str, dict[str, Any]] = {}
-    for key, decision_id in own_conn.execute("""SELECT dt.topic_key, d.id FROM decision_topics dt
-            JOIN decisions d ON d.id = dt.decision_id WHERE d.status = 'accepted'
-            ORDER BY d.decided_start DESC, d.id DESC"""):
+    for key, decision_id in ledger.accepted_topics(conn, pid):
         entry = topics.setdefault(key, {"count": 0, "ids": []})
         entry["count"] += 1
         if len(entry["ids"]) < TOPIC_IDS:

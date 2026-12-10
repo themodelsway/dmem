@@ -13,57 +13,43 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from dmem import base, curation, ids, operations, project_store, registry, render, search, stores
+from dmem import base, curation, ids, ledger, operations, registry, render, search, stores
 from dmem.base import ToolError
+from dmem.ledger import Scope
 
 
 def _owner_item(conn: sqlite3.Connection, project: dict[str, Any], row: dict[str, Any], short: str) -> dict[str, Any]:
     """One decision of the owner view: its card plus project, links, history and version."""
+    pid = project["id"]
     item = render.item(row, render.THIS, short, card=True)
-    item.update(project=project["name"], project_id=project["id"], links=project_store.links_of(conn, row["id"]),
-                history=project_store.history(conn, row["id"]), version=project_store.version(conn, row["id"]))
+    item.update(project=project["name"], project_id=pid, links=ledger.links_of(conn, pid, row["id"]),
+                history=ledger.history(conn, pid, row["id"]), version=ledger.version(conn, pid, row["id"]))
     return item
 
 
-def _project_names() -> dict[str, dict[str, Any]]:
-    """{project id: project} from the registry."""
-    registry_store, commons_store = stores.open_shared()
-    try:
-        return {p["id"]: p for p in registry.projects(registry_store.conn)}
-    finally:
-        registry_store.close()
-        commons_store.close()
-
-
 def owner_view(include_retracted: bool) -> dict[str, Any]:
-    """Every decision of every project (owner use: opens each project store in turn)."""
-    known = _project_names()
+    """Every decision of every project, read in one transaction (the browser is the one place that sees them all)."""
+    operations.require_init()
     items: list[dict[str, Any]] = []
-
-    def each(project_id: str, store: stores.Store) -> None:
-        project = known.get(project_id, {"id": project_id, "name": project_id})
-        with store.transaction(write=False) as conn:  # cards, links, histories and versions from one state
-            rows = search.candidates(conn, "project", search.Filters(status="any"))
+    with stores.opened() as store, store.transaction(write=False) as conn:
+        for project in registry.projects(conn):
+            scope = Scope(own=(project["id"],))
+            rows = search.candidates(conn, scope, search.Filters(status="any"))
             forms = ids.short_forms([r["id"] for r in rows])
             items.extend(_owner_item(conn, project, r, forms[r["id"]]) for r in rows
                          if include_retracted or r["status"] != "retracted")
-
-    stores.open_all_projects(each)
     return {"dmem": render.FORMAT_VERSION, "kind": "ui", "items": items}
 
 
 def owner_item(project_id: str, decision_id: str) -> dict[str, Any]:
     """One decision of the owner view, read fresh (after a change, or with a conflict)."""
-    with stores.open_for(project_id) as opened:
-        project = registry.project(opened.registry.conn, project_id)
-        if opened.own is None or project is None:
-            raise ToolError(f"No project with id {project_id} has decisions.")
-        with opened.own.transaction(write=False) as conn:  # the card and its version from one state
-            row = project_store.decision(conn, decision_id)
-            if row is None:
-                raise ToolError(f"No decision with id {decision_id} in this project.")
-            short = ids.short_forms(project_store.decision_ids(conn))[decision_id]
-            return _owner_item(conn, project, row, short)
+    with stores.opened() as store, store.transaction(write=False) as conn:  # the card and its version from one state
+        project = registry.project(conn, project_id)
+        row = ledger.decision(conn, project_id, decision_id) if project else None
+        if project is None or row is None:
+            raise ToolError(f"No decision with id {decision_id} in this project.")
+        short = ids.short_forms(ledger.decision_ids(conn, Scope(own=(project_id,))))[decision_id]
+        return _owner_item(conn, project, {**row, "project_name": project["name"]}, short)
 
 
 # ---------------------------------------------------------------- endpoints

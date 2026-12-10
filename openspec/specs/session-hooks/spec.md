@@ -41,18 +41,18 @@ At session end, the hook SHALL append one JSON line to `harvest/queue.jsonl` in 
 - **THEN** the queue gains one line with that session's id and transcript path
 
 ### Requirement: Hooks never get in the way
-The hook script SHALL exit 0 in every case, SHALL NOT open a store, SHALL read only the cache files and its input (besides loading the plugin's own identity module and asking git about the folder), and SHALL finish within 100 ms on a cached data home, in a plain folder and in a git checkout. Its git calls SHALL share one time budget per run that ends well before the hook's declared timeout; when git does not answer within it, the hook SHALL print nothing rather than guess the project. Every hook SHALL declare a timeout of at most 3 seconds, which every supported agent host accepts unchanged. It SHALL use only the Python standard library and run on Python 3.9 or newer.
+The hook script SHALL exit 0 in every case, SHALL NOT open the database, SHALL NOT run git or any other program, SHALL read only the cache files, its input and the folders' `.dmem` and `.git` entries (besides loading the plugin's own identity module), and SHALL finish within 100 ms on a cached data home, in a plain folder and in a git checkout. Every hook SHALL declare a timeout of at most 3 seconds, which every supported agent host accepts unchanged. It SHALL use only the Python standard library and run on Python 3.9 or newer.
 
 #### Scenario: Broken input
 - **WHEN** the hook gets invalid JSON on stdin or the caches are missing
 - **THEN** it prints nothing and exits 0
 
-#### Scenario: Git is slow
-- **WHEN** every git call takes longer than the hook's git budget
-- **THEN** the hook prints nothing and exits 0 before its declared timeout
+#### Scenario: Git unavailable
+- **WHEN** running git would fail and a session starts in a set-up checkout
+- **THEN** the brief is printed as usual
 
 ### Requirement: Caches follow every session
-`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the stores that session has open, and SHALL write each file under a temporary name and then rename it. The index SHALL carry the registry's last event number, and a refresh SHALL NOT replace an index made from a newer registry state. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches, and a sharing change SHALL rewrite the index. The caches SHALL hold no other project's decisions or topics: the index names projects, their identity and folders only, and a brief holds one project's own decisions.
+`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the database that session has open, and SHALL write each file under a temporary name and then rename it. The index SHALL carry the database's last event number, and a refresh SHALL NOT replace an index made from a newer state. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches. The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own decisions.
 
 #### Scenario: Record updates the brief
 - **WHEN** a decision is recorded in a project
@@ -67,20 +67,16 @@ The hook script SHALL exit 0 in every case, SHALL NOT open a store, SHALL read o
 - **THEN** the hook prints nothing about B
 
 ### Requirement: Same identity rule as the commands
-The hook SHALL tell the session's project by the same rule and the same code as the commands (project-identity: git root commits and the normalized `origin`, else the exact folder for a weak identity), using the identities and folders the cache index holds. When that rule finds no project, or finds several projects that could claim the folder, the hook SHALL print nothing. A parent folder SHALL NOT lend its project to a folder inside a different git checkout.
+The hook SHALL tell the session's project by the same rule and the same code as the commands (project-identity: the workspace folder, read from the files on disk, and the project bound to it; a worktree falls back to its main checkout's), using the bindings the cache index holds. When no project is bound there, the hook SHALL print nothing. A parent folder SHALL NOT lend its project to a folder inside a different git checkout.
 
-#### Scenario: Same repository in a new place
-- **WHEN** a project's checkout is cloned with the same `origin` to a folder dmem has never seen and a session starts there
-- **THEN** the brief of that project is printed
+#### Scenario: Clone in a new place
+- **WHEN** a project's checkout is cloned to a folder that is not set up and a session starts there
+- **THEN** the hook prints nothing, as `dmem recall` there answers for no project
 
-#### Scenario: Fork of a project
-- **WHEN** a fork of a project (same history, different `origin`) that dmem has never seen opens a session
-- **THEN** the hook prints nothing, as `dmem recall` there shows none of that project's decisions
+#### Scenario: Worktree
+- **WHEN** a session starts in a worktree of a set-up checkout
+- **THEN** the brief of the checkout's project is printed
 
 #### Scenario: Nested repository
 - **WHEN** a git checkout lies inside a project's plain folder and a session starts in it
-- **THEN** the hook prints nothing
-
-#### Scenario: Checkout several projects could claim
-- **WHEN** a repository and its fork are both projects and a session starts in a new checkout of that history without `origin`
 - **THEN** the hook prints nothing

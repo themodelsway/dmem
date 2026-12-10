@@ -23,14 +23,14 @@ class CacheTests(CliCase):
         self.assertIn("Second choice", brief["lines"][0])
         self.assertEqual(brief["topics"]["area-a/item-a"]["count"], 2)
 
-    def test_index_lists_projects_and_paths_but_no_decisions(self):
+    def test_index_lists_the_bound_folders_but_no_decisions_or_names(self):
         self.record(self.a)
-        self.record(self.b, topics=["area-b"])
+        self.record(self.b, topics=["area-b"], title="Beta choice")
         index = read(caches.cache_dir() / "index.json")
-        names = {p["name"]: p for p in index["projects"].values()}
-        self.assertEqual(set(names), {"alpha", "beta"})
-        self.assertTrue(names["beta"]["paths"][0].endswith("beta"))
+        folders = {path.rsplit("/", 1)[-1]: pid for path, pid in index["folders"].items()}
+        self.assertEqual(folders, {"alpha": self.project_id(self.a), "beta": self.project_id(self.b)})
         self.assertNotIn("area-b", json.dumps(index))
+        self.assertNotIn("Beta choice", json.dumps(index))
 
     def test_private_decision_stays_out_of_every_cache_for_another_project(self):
         self.record(self.a)
@@ -41,12 +41,6 @@ class CacheTests(CliCase):
         for text in (index_text, brief_text):
             self.assertNotIn("area-c", text)
             self.assertNotIn("Private beta plan", text)
-
-    def test_index_follows_the_sharing_setting(self):
-        self.record(self.b, topics=["area-b"])
-        self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none")[0], 0)
-        index = read(caches.cache_dir() / "index.json")
-        self.assertEqual({p["name"]: p["sharing"] for p in index["projects"].values()}["beta"], "none")
 
     def test_retract_leaves_the_brief(self):
         item = self.record(self.a)
@@ -71,7 +65,7 @@ class CacheTests(CliCase):
     def test_an_older_snapshot_never_replaces_a_newer_index(self):
         self.record(self.a)
         path = caches.cache_dir() / "index.json"
-        newer = {**read(path), "registry_seq": 10_000, "marker": "newer"}
+        newer = {**read(path), "seq": 10_000, "marker": "newer"}
         path.write_text(json.dumps(newer), encoding="utf-8")
         self.json_of("recall", "--cwd", self.a)
         self.assertEqual(read(path).get("marker"), "newer")

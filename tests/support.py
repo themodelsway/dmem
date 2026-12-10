@@ -1,5 +1,5 @@
 """Shared test helpers: repository paths, running a command in-process, home-folder cases, a fixed clock, a seeded id
-source, a fake git, and a recorder of the files a block of code opens.
+source, and a recorder of the files a block of code opens.
 
 Helpers used by one test package only live in that package's `support.py`; a test module never imports another.
 """
@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -120,20 +120,6 @@ def needs_git(case: unittest.TestCase, folder: Path, origin: str | None = None) 
     return git_checkout(folder, origin)
 
 
-class FakeGit:
-    """A stand-in for running `git`: answers from a table of {(folder, args): output}; anything else fails (None)."""
-
-    def __init__(self, answers: Mapping[tuple[str, tuple[str, ...]], str]) -> None:
-        self.answers = dict(answers)
-        self.calls: list[tuple[str, tuple[str, ...]]] = []
-
-    def __call__(self, args: Sequence[str], cwd: Path) -> str | None:
-        """The recorded output of `git <args>` in `cwd`, or None when git would fail."""
-        key = (str(cwd), tuple(args))
-        self.calls.append(key)
-        return self.answers.get(key)
-
-
 class _OpenedFiles:
     """Process-wide audit hook (installed once) that records file and database opens while a recording is active."""
 
@@ -164,29 +150,6 @@ def opened_files() -> Iterator[list[str]]:
         _OpenedFiles.active.pop()
 
 
-def fake_repo(folder: Path, roots: Sequence[str] = ("ROOT1",), remote: str | None = None, branch: str = "main",
-              default: str | None = "main", shallow: bool = False) -> dict[tuple[str, tuple[str, ...]], str]:
-    """The answers git would give for a repository whose top folder is `folder` (for FakeGit)."""
-    top = str(folder.resolve())
-    answers = {(top, ("rev-parse", "--is-shallow-repository", "--show-toplevel")):
-               f"{'true' if shallow else 'false'}\n{top}",
-               (top, ("rev-list", "--max-parents=0", "HEAD")): "\n".join(roots),
-               (top, ("rev-parse", "--abbrev-ref", "HEAD")): branch}
-    if remote:
-        answers[(top, ("config", "--get", "remote.origin.url"))] = remote
-    if default:
-        answers[(top, ("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"))] = f"origin/{default}"
-    return answers
-
-
-def repos(*answers: Mapping[tuple[str, tuple[str, ...]], str]) -> FakeGit:
-    """One FakeGit answering for several fake repositories."""
-    merged: dict[tuple[str, tuple[str, ...]], str] = {}
-    for item in answers:
-        merged.update(item)
-    return FakeGit(merged)
-
-
 def sample_draft(**changes: object) -> dict[str, object]:
     """A valid raw draft; a change to None removes that field."""
     raw: dict[str, object] = {
@@ -199,18 +162,36 @@ def sample_draft(**changes: object) -> dict[str, object]:
 
 
 class StoreCase(HomeCase):
-    """A HomeCase with an initialized data home and two empty project folders (`self.a`, `self.b`)."""
+    """A HomeCase with an initialized data home and two project folders set up by `dmem init` (`self.a` is project
+    alpha, `self.b` is project beta), neither under git."""
 
     def setUp(self) -> None:
         super().setUp()
-        from dmem import operations  # pylint: disable=import-outside-toplevel  # after DMEM_HOME is set
+        from dmem import binding, operations  # pylint: disable=import-outside-toplevel  # after DMEM_HOME is set
         operations.init_home()
         self.a = self.home / "work" / "alpha"
         self.b = self.home / "work" / "beta"
         self.a.mkdir(parents=True)
         self.b.mkdir(parents=True)
-        self.git = repos(fake_repo(self.a, ["ROOT-A"], "git@example.com:acme/alpha.git"),
-                         fake_repo(self.b, ["ROOT-B"], "https://example.com/acme/beta"))
+        binding.init(self.a)
+        binding.init(self.b)
+
+
+def project_id(folder: Path) -> str:
+    """The id of the project bound to the workspace of `folder` (it must be set up)."""
+    from dmem import projects, stores  # pylint: disable=import-outside-toplevel  # after DMEM_HOME is set
+    with stores.opened() as store:
+        found = projects.project_of(store.conn, projects.locate(folder))
+    assert found is not None, f"{folder} is not set up"
+    return found
+
+
+def worktree(case: unittest.TestCase, main: Path, folder: Path, branch: str = "feature-x") -> Path:
+    """A git checkout at `main` with a worktree at `folder` on a new branch (skipped when git is missing)."""
+    needs_git(case, main)
+    subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", "-b", branch, str(folder)], check=True,
+                   capture_output=True)
+    return folder
 
 
 def refer(workspace: Path, *others: Path) -> None:

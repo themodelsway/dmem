@@ -71,7 +71,7 @@ A text listing line SHALL show the short id, the decision date at its precision,
 
 #### Scenario: Topic and time
 - **WHEN** `dmem recall --topic area-a --since 2026-11` is run
-- **THEN** only accepted decisions about `area-a` or its subtopics, decided in or after November 2026, are listed, from this project and from the commons
+- **THEN** only accepted decisions about `area-a` or its subtopics, decided in or after November 2026, are listed, from this project and from the shared decisions of the referred projects
 
 #### Scenario: Weak text match that passes every filter
 - **WHEN** more than 200 decisions match `--query queue`, and the only one about `topic-z` matches it weakly
@@ -81,12 +81,12 @@ A text listing line SHALL show the short id, the decision date at its precision,
 - **WHEN** a decision has precision `month` for `2026-10`, and `--since 2026-10-15` is given
 - **THEN** it is included, because its month overlaps the range
 
-### Requirement: Cross-project results come from the commons
-Items from other projects SHALL come only from the commons (project-isolation), so they are always shareable `tech` entries, and only from the projects the workspace refers to that pass the checks on that run (project-isolation, Referred projects). From inside project B, naming a referred project A with `--project` SHALL return only A's commons entries; naming a project B does not refer to SHALL fail.
+### Requirement: Cross-project results are shared decisions of referred projects
+Items from other projects SHALL be only shareable `tech` decisions (project-isolation, What a command sees), and only from the projects the workspace refers to that pass the checks on that run (project-isolation, Referred projects). From inside project B, naming a referred project A with `--project` SHALL return only A's shared decisions; naming a project B does not refer to SHALL fail and point to `dmem ui`.
 
 #### Scenario: Naming another project
 - **WHEN** `dmem recall --project A` is run from inside project B
-- **THEN** only A's commons entries are listed, each marked `other-project`
+- **THEN** only A's shared decisions are listed, each marked `other-project`
 
 #### Scenario: Show by id from another project
 - **WHEN** `dmem show` names a `project`-scope decision of project A from inside project B
@@ -114,7 +114,7 @@ Listings SHALL return at most `--budget N` items (default 10) and accept `--page
 - **THEN** 10 items are returned and `more` is `dmem recall --topic area-a/item-a --page 2`
 
 ### Requirement: Trace a decision
-`dmem trace ID [--depth N]` SHALL return the decision's card, followed by its supersedes chain in both directions, the decisions it depends on and that depend on it, reaffirmations, and commons entries answering the same shared Problem in other projects.
+`dmem trace ID [--depth N]` SHALL return the decision's card, followed by its supersedes chain in both directions, the decisions it depends on and that depend on it, reaffirmations, and the referred projects' shared decisions answering the same problem (exact normalized statement).
 
 #### Scenario: Supersedes chain
 - **WHEN** C supersedes B and B supersedes A, and `dmem trace C` is run
@@ -132,15 +132,11 @@ Listings SHALL return at most `--budget N` items (default 10) and accept `--page
 - **THEN** the trace names project A, without any context or thread name, and marks the item `other-project` with `direction_of_use`
 
 ### Requirement: Export
-`dmem export --format jsonl|md|adr` SHALL write the current project's decisions of every status, each marked. `jsonl` writes one object per decision, `md` one document, and `adr` one Markdown file per decision into the `-o` folder, with the sections Status, Context, Decision, Consequences and Alternatives considered. `--all` SHALL export every project's decisions (an owner command), and SHALL require `-o`.
+`dmem export --format jsonl|md|adr` SHALL write the current project's decisions of every status, each marked. `jsonl` writes one object per decision, `md` one document, and `adr` one Markdown file per decision into the `-o` folder, with the sections Status, Context, Decision, Consequences and Alternatives considered. `--all` SHALL add the shared decisions of the referred projects visible on this run, and nothing of any other project (project-isolation, The command line stays within the settings).
 
-#### Scenario: Export everything
-- **WHEN** `dmem export --all --format jsonl -o all.jsonl` is run
-- **THEN** the file has one line per decision of every project, each with its project name
-
-#### Scenario: Export everything needs a file
-- **WHEN** `dmem export --all` is run without `-o`
-- **THEN** the exit status is 2 and stderr says that `--all` needs `-o`
+#### Scenario: Export with the referred projects
+- **WHEN** `dmem export --all --format jsonl -o out.jsonl` runs in A, which refers to B, while C also exists
+- **THEN** the file holds A's decisions and B's shared tech decisions, and none of C's
 
 #### Scenario: ADR files for this project
 - **WHEN** `dmem export --format adr -o docs/adr` is run inside a project
@@ -158,7 +154,7 @@ Listings SHALL return at most `--budget N` items (default 10) and accept `--page
 - **THEN** no card is returned, stderr names ZZZZ, and the exit status is 1
 
 ### Requirement: Topic list
-`dmem topics [--prefix P]` SHALL list the topic keys of the decisions the current project can see: its own and the shared tech decisions in the commons. Each key comes with the number of accepted decisions under it, sorted by key. `--prefix P` SHALL keep only keys equal to P or under it. It SHALL open only the current project's store, the commons and the registry.
+`dmem topics [--prefix P]` SHALL list the topic keys of the decisions the current project can see: its own and the shared tech decisions of the referred projects. Each key comes with the number of accepted decisions under it, sorted by key. `--prefix P` SHALL keep only keys equal to P or under it.
 
 #### Scenario: Own and shared topics
 - **WHEN** this project has decisions under `area-a/item-a`, and another project shares a tech decision under `area-b`

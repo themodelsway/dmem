@@ -51,7 +51,7 @@ class ReferralTests(CliCase):
 
     def test_a_project_that_stopped_sharing_is_left_out(self):
         refer(self.a, self.b)
-        self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none")[0], 0)
+        self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none", "--cwd", self.b)[0], 0)
         titles, out = self.others()
         self.assertEqual(titles, [])
         self.assertEqual(out["referred_skipped"][0]["reason"], "it does not share its decisions")
@@ -80,31 +80,16 @@ class InitTests(CliCase):
     def settings(self, folder):
         return (folder / ".dmem" / "config.toml").read_text(encoding="utf-8")
 
-    def test_init_refers_every_sharing_project_it_can_open(self):
-        gamma = self.home / "work" / "gamma"
-        gamma.mkdir()
-        for folder in (self.b, gamma):
-            self.record(folder)
-        self.assertEqual(self.dmem("project", "set", "gamma", "sharing", "none")[0], 0)
+    def test_init_refers_no_other_project_and_names_none(self):
+        self.record(self.b)
         workspace = self.home / "work" / "delta"
         workspace.mkdir()
         code, out, err = self.dmem("init", "--cwd", workspace)
         self.assertEqual(code, 0, err)
-        self.assertIn("Referred 1 other project(s) for this workspace: beta.", out)
-        self.assertIn('"beta" = ', self.settings(workspace))
-        self.assertNotIn("gamma", self.settings(workspace))
+        self.assertIn("referring 0 other project(s)", out)
+        self.assertNotIn("beta", out + self.settings(workspace))
+        self.assertIn("[referred-projects]", self.settings(workspace))
         self.assertEqual((workspace / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
-
-    def test_init_leaves_a_folder_it_cannot_open_out(self):
-        if os.geteuid() == 0:
-            self.skipTest("root can open any folder")
-        self.record(self.b)
-        self.b.chmod(0)
-        self.addCleanup(self.b.chmod, 0o755)
-        workspace = self.home / "work" / "delta"
-        workspace.mkdir()
-        self.assertEqual(self.dmem("init", "--cwd", workspace)[0], 0)
-        self.assertNotIn("beta", self.settings(workspace))
 
     def test_init_never_changes_existing_settings(self):
         refer(self.a, self.b)

@@ -65,39 +65,29 @@ class InitAndStatusTests(CliCase):
         other = Path(tempfile.mkdtemp(prefix="dmem-other-"))
         os.environ["DMEM_HOME"] = str(other)
         self.assertEqual(self.dmem("init", "--cwd", self.a)[0], 0)
-        self.assertTrue((other / "registry.sqlite").exists())
-        self.assertTrue((other / "commons" / "store.sqlite").exists())
+        self.assertTrue((other / "dmem.sqlite").exists())
         self.assertTrue((other / "config.json").exists())
 
     def test_setup_states(self):
         self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "ok\n")
         self.record(self.a)
-        for path in base.commons_path().parent.glob("store.sqlite*"):
-            path.unlink()
-        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "ok\n")
-        (pid,) = [p.name for p in base.projects_dir().iterdir()]
-        store = base.project_store_path(pid)
-        for extra in store.parent.glob("store.sqlite-*"):
+        store = base.db_path()
+        for extra in store.parent.glob("dmem.sqlite-*"):
             extra.unlink()
         store.write_bytes(store.read_bytes()[:100] + b"\x00" * 4000)
         self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "store-error\n")
 
-    def test_setup_checks_only_this_projects_store(self):
-        self.record(self.b)
-        (pid,) = [p.name for p in base.projects_dir().iterdir()]
-        store = base.project_store_path(pid)
-        for extra in store.parent.glob("store.sqlite-*"):
-            extra.unlink()
-        store.write_bytes(store.read_bytes()[:100] + b"\x00" * 4000)
-        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.a)[1], "ok\n")
-
     def test_workspace_without_settings(self):
-        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.b)[1], "no-workspace\n")
-        code, out, err = self.dmem("init", "--cwd", self.b)
+        gamma = self.home / "work" / "gamma"
+        gamma.mkdir()
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", gamma)[1], "no-workspace\n")
+        code, out, err = self.dmem("init", "--cwd", gamma)
         self.assertEqual(code, 0, err)
-        self.assertIn("Referred", out)
-        self.assertEqual((self.b / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
-        self.assertEqual(self.dmem("status", "--setup", "--cwd", self.b)[1], "ok\n")
+        self.assertIn("Created project gamma", out)
+        self.assertEqual((gamma / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", gamma)[1], "ok\n")
+        (gamma / ".dmem" / "config.toml").unlink()
+        self.assertEqual(self.dmem("status", "--setup", "--cwd", gamma)[1], "no-workspace\n")
 
     def test_fresh_machine(self):
         os.environ["DMEM_HOME"] = tempfile.mkdtemp(prefix="dmem-fresh-")
@@ -138,7 +128,7 @@ class BackupTests(CliCase):
         (folder,) = list(base.backups_dir().iterdir())
         self.json_of("retract", first["id"], "--cwd", self.a)
         self.record(self.b, title="Beta after backup")
-        code, out, err = self.dmem("restore", folder, "--project", "alpha")
+        code, out, err = self.dmem("restore", folder, "--project", "alpha", "--cwd", self.a)
         self.assertEqual(code, 0, err)
         self.assertIn("safety backup", out)
         self.assertEqual([i["status"] for i in self.json_of("recall", "--cwd", self.a, "--project", "alpha",
@@ -174,9 +164,11 @@ class BuiltInSearchStatusTests(CliCase):
     def test_status_reports_the_built_in_scorer_without_fts5(self):
         from unittest import mock  # pylint: disable=import-outside-toplevel
         from dmem import schema  # pylint: disable=import-outside-toplevel
-        for path in base.commons_path().parent.glob("store.sqlite*"):
+        for path in base.home().glob("dmem.sqlite*"):
             path.unlink()
         with mock.patch.object(schema, "fts5_available", return_value=False):
+            for folder in (self.a, self.b):
+                self.assertEqual(self.dmem("init", "--cwd", folder)[0], 0)
             self.record(self.a)
             self.assertEqual(self.json_of("status", "--cwd", self.a)["full_text"], "built-in")
             self.assertEqual(len(self.json_of("recall", "--cwd", self.a, "--query", "sync")["items"]), 1)

@@ -1,10 +1,11 @@
 """A workspace's own settings: `.dmem/config.toml` in the project's folder (project-isolation spec).
 
 Its `[referred-projects]` table names the other projects whose shared tech decisions a command in this workspace
-may show, as `name = "folder"`. A referred project is used on a run only when its folder is still that project's
-(as last seen by dmem), the project still shares, and the folder can be opened from the running process: `dmem`
-runs inside the agent's sandbox, so a folder the agent may not read is left out. The `.dmem` folder carries a
-`.gitignore` that ignores everything in it, so these settings are never committed.
+may show, as `name = "folder"`; the command line never sees any other project. A referred project is used on a run
+only when its folder is bound to a project in the database, the project still shares, and the folder can be opened
+from the running process: `dmem` runs inside the agent's sandbox, so a folder the agent may not read is left out.
+The file holds no database key: which project a folder is, is kept in the database, keyed by the folder's path.
+The `.dmem` folder carries a `.gitignore` that ignores everything in it, so these settings are never committed.
 """
 from __future__ import annotations
 
@@ -14,19 +15,20 @@ import sqlite3
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
-from dmem import base, projects, registry
+from dmem import base, identity, registry
 from dmem.base import ToolError
 
-FOLDER: Final[str] = ".dmem"
-FILE: Final[str] = "config.toml"
+FOLDER: Final[str] = identity.FOLDER
+FILE: Final[str] = identity.FILE
 SECTION: Final[str] = "referred-projects"
 NOT_ACCESSIBLE: Final[str] = "folder not accessible from this session"
 HEADER: Final[str] = """\
 # dmem settings for this workspace. This folder is never committed (see .gitignore).
 # [referred-projects]: other projects whose shared tech decisions dmem may show here, as name = "folder".
 # A referred project is used only while its folder can be opened from the session and it shares its tech decisions.
+# The command line sees only this project and the ones referred here; to see every project, run `dmem ui`.
 """
 
 
@@ -86,7 +88,7 @@ def checked(conn: sqlite3.Connection, workspace: str | Path, own_id: str | None)
         folder = real_folder(written, workspace)
         project_id = registry.by_path(conn, folder)
         project = registry.project(conn, project_id) if project_id else None
-        reason = ("not a folder dmem knows as a project" if project is None
+        reason = ("not a folder bound to a project (run `dmem init` there)" if project is None
                   else "this project itself" if project_id == own_id
                   else "it does not share its decisions" if project["sharing"] != "tech"
                   else NOT_ACCESSIBLE if not folder_accessible(folder) else None)
@@ -113,34 +115,10 @@ def visible(found: list[Referred], names: list[str] | None) -> frozenset[str]:
 
 # ---------------------------------------------------------------- first settings
 
-def proposed(conn: sqlite3.Connection, own_id: str | None) -> dict[str, str]:
-    """{name: folder} of every other sharing project with a folder this process can open that is still its own
-    under the identity rule (a fork or another checkout at that path does not count)."""
-    known = registry.projects(conn)
-    out: dict[str, str] = {}
-    for project in known:
-        if project["id"] == own_id or project["sharing"] != "tech":
-            continue
-        folder = next((p["path"] for p in registry.paths(conn, project["id"])
-                       if folder_accessible(p["path"]) and _still_its(p["path"], project["id"], known, conn)), None)
-        if folder is not None:
-            name = project["name"] if project["name"] not in out else f"{project['name']}-{project['id'][-4:]}"
-            out[name] = base.hide_home(folder)
-    return out
-
-
-def _still_its(folder: str, project_id: str, known: list[dict[str, Any]], conn: sqlite3.Connection) -> bool:
-    """True when the identity rule gives `folder` to `project_id` today."""
-    try:
-        found = projects.resolve(Path(folder))
-        return projects.match(found, known, registry.by_path(conn, found.folder)) == project_id
-    except ToolError:
-        return False
-
-
 def write_first(workspace: str | Path, referred: dict[str, str]) -> Path | None:
-    """Write the workspace's settings with `referred`, and a `.gitignore` that ignores the folder; None (nothing
-    written) when the settings exist already or the folder would be the data home itself."""
+    """Write the workspace's settings with `referred` (as written in another workspace's settings, or none), and a
+    `.gitignore` that ignores the folder; None (nothing written) when the settings exist already or the folder
+    would be the data home itself."""
     folder = Path(workspace) / FOLDER
     if settings_path(workspace).exists() or os.path.realpath(folder) == os.path.realpath(base.home()):
         return None

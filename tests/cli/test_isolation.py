@@ -1,51 +1,9 @@
-"""project-isolation spec: which files a command opens, and that no private text crosses projects."""
+"""project-isolation spec: no private text crosses projects, and the command line sees only referred projects."""
 import json
 import random
 
-from dmem import base
 from tests.cli.support import CliCase
-from tests.support import opened_files, refer
-
-
-class FileAccessTests(CliCase):
-    def setUp(self):
-        super().setUp()
-        self.c = self.home / "work" / "gamma"
-        self.c.mkdir()
-        self.ids = {folder: self.record(folder, title=f"Choice in {folder.name}") for folder in (self.a, self.b, self.c)}
-        self.stores = {p.name: p / "store.sqlite" for p in base.projects_dir().iterdir()}
-
-    def opened_project_stores(self, *argv):
-        with opened_files() as seen:
-            code, _, err = self.dmem(*argv)
-        self.assertEqual(code, 0, err)
-        return {p for p in seen if p.startswith(str(base.projects_dir()))}
-
-    def test_viewer_commands_open_only_their_own_project_store(self):
-        refer(self.b, self.a)
-        own = self.ids[self.b]
-        commands = [("recall", "--cwd", self.b), ("recall", "--query", "choice", "--cwd", self.b),
-                    ("recall", "--project", "alpha", "--cwd", self.b), ("show", own["id"], "--cwd", self.b),
-                    ("trace", own["id"], "--cwd", self.b), ("trace", "--topic", "area-a", "--cwd", self.b), ("topics", "--cwd", self.b),
-                    ("show", own["id"], self.ids[self.a]["id"], "--cwd", self.b),
-                    ("export", "--format", "jsonl", "-o", self.home / "b.jsonl", "--cwd", self.b),
-                    ("check", "-", "--cwd", self.b), ("record", "-", "--cwd", self.b)]
-        mine = None
-        for argv in commands:
-            with self.subTest(command=argv[0]):
-                stdin = json.dumps({"title": "x", "problem": "p?", "decision": "d", "why": "w", "context": "c", "decided_by": "user",
-                                    "topics": ["t"]}) if argv[0] in ("record", "check") else None
-                with opened_files() as seen:
-                    code, _, err = self.dmem(*argv, stdin=stdin)
-                self.assertEqual(code, 0, err)
-                touched = {p for p in seen if p.startswith(str(base.projects_dir()))}
-                mine = mine or touched
-                self.assertEqual(len(touched), 1, touched)
-                self.assertEqual(touched, mine)
-
-    def test_owner_export_reads_every_store(self):
-        touched = self.opened_project_stores("export", "--all", "-o", self.home / "all.jsonl")
-        self.assertEqual(len(touched), 3)
+from tests.support import refer
 
 
 class NoLeakTests(CliCase):
@@ -57,6 +15,9 @@ class NoLeakTests(CliCase):
         self.folders = {name: self.home / "work" / name for name in ("p1", "p2", "p3", "p4")}
         for folder in self.folders.values():
             folder.mkdir(parents=True, exist_ok=True)
+            self.assertEqual(self.dmem("init", "--cwd", folder)[0], 0)
+        for folder in self.folders.values():
+            refer(folder, *(f for f in self.folders.values() if f != folder))
         for name, folder in self.folders.items():
             for n in range(6):
                 scope = rng.choice(["tech", "tech", "project"])
@@ -64,7 +25,7 @@ class NoLeakTests(CliCase):
                 self.record(folder, title=f"{secret} sync choice", why=f"{secret} reason", context=f"{secret} ctx",
                             scope=scope, thread=f"THREAD{name}x{n}", topics=[rng.choice(["area-a/item-a", "area-a", "topic-c"])],
                             problem=f"How should {rng.choice(['workers', 'jobs'])} be synced?")
-        self.assertEqual(self.dmem("project", "set", "p4", "sharing", "none")[0], 0)
+        self.assertEqual(self.dmem("project", "set", "p4", "sharing", "none", "--cwd", self.folders["p4"])[0], 0)
 
     def outputs_for(self, viewer):
         folder = self.folders[viewer]
@@ -92,8 +53,7 @@ class NoLeakTests(CliCase):
                     self.assertNotIn(f"SECRET{other}", text)
                     self.assertNotIn(f"THREAD{other}", text)
                 if viewer != "p4":
-                    self.assertNotIn("openp4", text)
-                    self.assertNotIn('"p4"', text)
+                    self.assertNotIn("openp4", text)            # its name may appear: the viewer's settings name it
 
 
 class SharedLinkTests(CliCase):
@@ -110,26 +70,29 @@ class SharedLinkTests(CliCase):
 
 
 class ProjectCommandTests(CliCase):
-    def test_private_project_hidden_without_all(self):
+    def test_list_shows_this_project_and_the_referred_ones_with_why_any_is_left_out(self):
+        gamma = self.home / "work" / "gamma"
+        gamma.mkdir()
+        self.dmem("init", "--cwd", gamma)
         self.record(self.a)
-        self.record(self.b)
-        self.dmem("project", "set", "beta", "sharing", "none")
-        names = [i["name"] for i in self.json_of("project", "list", "--cwd", self.a)["items"]]
-        self.assertEqual(names, ["alpha"])
-        names = sorted(i["name"] for i in self.json_of("project", "list", "--all", "--cwd", self.a)["items"])
-        self.assertEqual(names, ["alpha", "beta"])
+        self.dmem("project", "set", "gamma", "sharing", "none", "--cwd", gamma)
+        self.assertEqual([i["name"] for i in self.json_of("project", "list", "--cwd", self.a)["items"]], ["alpha"])
+        refer(self.a, self.b, gamma)
+        out = self.json_of("project", "list", "--cwd", self.a)
+        self.assertEqual([i["name"] for i in out["items"]], ["alpha", "beta"])
+        self.assertEqual(out["referred_skipped"], [{"name": "gamma", "reason": "it does not share its decisions"}])
+        self.assertIn("dmem ui", out["note"])
 
-    def test_ambiguous_name(self):
-        one, two = self.home / "x" / "app", self.home / "y" / "app"
-        one.mkdir(parents=True), two.mkdir(parents=True)
-        self.record(one)
-        self.record(two)
-        code, _, err = self.dmem("recall", "--project", "app", "--cwd", self.a)
-        self.assertEqual(code, 1)
-        self.assertEqual(err.count("P-"), 2)
+    def test_a_project_that_is_not_referred_cannot_be_named(self):
+        for argv in (("project", "show", "beta"), ("project", "set", "beta", "sharing", "none"),
+                     ("recall", "--project", "beta")):
+            with self.subTest(command=argv[:2]):
+                code, _, err = self.dmem(*argv, "--cwd", self.a)
+                self.assertEqual(code, 1)
+                self.assertIn("dmem ui", err)
 
-    def test_show_lists_paths(self):
+    def test_show_lists_folders(self):
         self.record(self.a)
         (item,) = self.json_of("project", "show", "alpha", "--cwd", self.a)["items"]
-        self.assertEqual((item["strength"], item["sharing"], len(item["paths"])), ("weak", "tech", 1))
-        self.assertTrue(item["paths"][0]["current"])
+        self.assertEqual((item["sharing"], len(item["folders"])), ("tech", 1))
+        self.assertTrue(item["folders"][0]["current"])

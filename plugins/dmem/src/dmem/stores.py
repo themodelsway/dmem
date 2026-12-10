@@ -1,41 +1,40 @@
-"""Opening the SQLite stores: durability settings, transactions, error handling, schema upkeep, and the isolation
-guard that decides which files a command may open.
+"""Opening the one database file: durability settings, transactions, error handling and schema upkeep.
 
-A command answering for one project opens exactly that project's store, the commons and the registry
-(`open_for`); only owner commands that target every project use `open_all_projects`. Standard library only.
+Every project lives in this one file; which project's decisions a command may read is decided by the scoping layer
+(`dmem.ledger.Scope`), never by which file is opened. Standard library only.
 """
 from __future__ import annotations
 
 import contextlib
 import json
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import base, events, schema
+from dmem import base, events, ledger, registry, schema
 from dmem.base import ToolError, hide_home
 
 BUSY_TIMEOUT_MS: Final[int] = 5000
 
 
 class StoreError(ToolError):
-    """A store could not be used (busy, damaged, missing or too new); nothing was changed."""
+    """The database could not be used (busy, damaged, missing or too new); nothing was changed."""
 
     troubleshoot = True
 
 
 class StoreBusy(StoreError):
-    """Another session held the store for longer than the busy timeout."""
+    """Another session held the database for longer than the busy timeout."""
 
 
 class StoreDamaged(StoreError):
-    """The file is not a readable store."""
+    """The file is not a readable dmem database."""
 
 
 class NewerStore(StoreError):
-    """The store was written by a newer version of the program."""
+    """The database was written by a newer version of the program."""
 
 
 def _shown(path: Path) -> str:
@@ -44,10 +43,9 @@ def _shown(path: Path) -> str:
 
 @dataclass
 class Store:
-    """One open store file."""
+    """The open database file."""
 
     path: Path
-    kind: str
     conn: sqlite3.Connection
     _depth: int = field(default=0, repr=False)
 
@@ -83,7 +81,7 @@ class Store:
 
     @contextlib.contextmanager
     def errors(self) -> Iterator[None]:
-        """Turn SQLite errors raised inside the block into one-line messages that name this store."""
+        """Turn SQLite errors raised inside the block into one-line messages that name this file."""
         try:
             yield
         except sqlite3.IntegrityError as exc:
@@ -120,7 +118,7 @@ class Store:
 
 
 def connect(path: Path) -> sqlite3.Connection:
-    """A connection with the durability and integrity settings every store needs."""
+    """A connection with the durability and integrity settings the database needs."""
     conn = sqlite3.connect(path, isolation_level=None, timeout=BUSY_TIMEOUT_MS / 1000)
     conn.row_factory = sqlite3.Row
     for pragma in (f"busy_timeout={BUSY_TIMEOUT_MS}", "foreign_keys=ON", "synchronous=FULL", "secure_delete=ON"):
@@ -128,19 +126,19 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
-def open_store(path: Path, kind: str, create: bool = False) -> Store:
-    """Open (and, with `create`, make) a store of the given kind, bringing its schema to the current version.
+def open_store(path: Path, create: bool = False) -> Store:
+    """Open (and, with `create`, make) a database file, bringing its schema to the current version.
 
     Raises:
         StoreError: the file is missing (without `create`), damaged, busy, or from a newer version.
     """
     in_memory = str(path) == ":memory:"
     if not in_memory and not path.exists() and not create:
-        raise StoreError(f"No store at {_shown(path)}. Run `dmem init`, or restore it with `dmem restore`.")
+        raise StoreError(f"No database at {_shown(path)}. Run `dmem init`, or restore it with `dmem restore`.")
     if not in_memory:
         path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        store = Store(path, kind, connect(path))
+        store = Store(path, connect(path))
     except sqlite3.DatabaseError as exc:
         raise StoreDamaged(f"{_shown(path)} is damaged ({exc}); restore it with `dmem restore`.") from exc
     try:
@@ -152,53 +150,63 @@ def open_store(path: Path, kind: str, create: bool = False) -> Store:
     return store
 
 
+@contextlib.contextmanager
+def opened(create: bool = False) -> Iterator[Store]:
+    """The data home's database, closed at the end of the block."""
+    store = open_store(base.db_path(), create)
+    try:
+        yield store
+    finally:
+        store.close()
+
+
 def version_of(conn: sqlite3.Connection) -> int:
-    """The schema version recorded in the store."""
+    """The schema version recorded in the file."""
     return int(conn.execute("PRAGMA user_version").fetchone()[0])
 
 
+def _newer(store: Store) -> NewerStore:
+    return NewerStore(f"{_shown(store.path)} was written by a newer version of decision-memory. Update it; nothing "
+                      "was changed.")
+
+
 def _ensure_schema(store: Store) -> None:
-    """Create the tables of a new store, or rebuild the derived tables of an older one (design D14)."""
-    target = schema.VERSION[store.kind]
-    if version_of(store.conn) > target:
-        raise NewerStore(f"{_shown(store.path)} was written by a newer version of decision-memory. Update it; "
-                         "nothing was changed.")
+    """Create the tables of a new file, or rebuild the derived tables of an older one (design D14)."""
+    if version_of(store.conn) > schema.VERSION:
+        raise _newer(store)
     store.conn.execute("PRAGMA journal_mode=WAL")   # changes the file header, so only after the version check
-    if version_of(store.conn) == target:
+    if version_of(store.conn) == schema.VERSION:
         return
     with store.transaction(write=True) as conn:
         current = version_of(conn)                  # read again under the write lock
-        if current == target:
+        if current == schema.VERSION:
             return
-        if current > target:
-            raise NewerStore(f"{_shown(store.path)} was written by a newer version of decision-memory. Update it; "
-                             "nothing was changed.")
-        if schema.has_events(store.kind):
-            schema.create_events(conn)
+        if current > schema.VERSION:
+            raise _newer(store)
+        schema.create_events(conn)
         rebuild_derived(store)
-        conn.execute(f"PRAGMA user_version = {target}")
+        conn.execute(f"PRAGMA user_version = {schema.VERSION}")
+
+
+def apply(conn: sqlite3.Connection, event: events.Event) -> None:
+    """Apply any event (registry or decision) to the derived tables.
+
+    Raises:
+        ValueError: the event type is unknown to this version.
+    """
+    handler = registry.HANDLERS.get(event["type"])
+    if handler is None:
+        ledger.apply(conn, event)
+    else:
+        handler(conn, event)
 
 
 def rebuild_derived(store: Store) -> int:
-    """Drop and recreate the derived tables and replay every event into them (inside the caller's transaction).
-
-    Returns how many events were replayed (0 for the commons, which has no events of its own). A project store
-    also forgets how far its commons projection got, so the next command publishes the replayed state again.
-    """
-    if store.kind == "project":
-        store.conn.execute("DELETE FROM meta WHERE key = ?", (schema.PROJECTION_MARKER,))
-    schema.drop_derived(store.conn, store.kind)
-    schema.create_derived(store.conn, store.kind)
-    if not schema.has_events(store.kind):
-        return 0
-    return events.replay(store.conn, applier(store.kind), _shown(store.path))
-
-
-def applier(kind: str) -> events.Applier:
-    """The function that applies an event of this store kind to its derived tables."""
-    # Imported here: the appliers use the stores' helpers, so importing them at module level would be a cycle.
-    from dmem import project_store, registry  # pylint: disable=import-outside-toplevel
-    return {"project": project_store.apply, "registry": registry.apply}[kind]
+    """Drop and recreate every derived table and replay every event into them (inside the caller's transaction);
+    return how many events were replayed."""
+    schema.drop_derived(store.conn)
+    schema.create_derived(store.conn)
+    return events.replay(store.conn, apply, _shown(store.path))
 
 
 def quick_check(store: Store) -> str | None:
@@ -210,76 +218,10 @@ def quick_check(store: Store) -> str | None:
     return None if result == "ok" else str(result)
 
 
-# ---------------------------------------------------------------- the isolation guard
-
-@dataclass
-class Stores:
-    """The stores one command may use: the registry, the commons, and at most one project's own store."""
-
-    registry: Store
-    commons: Store
-    own: Store | None
-    project_id: str | None
-
-    def close(self) -> None:
-        """Close every open store."""
-        for store in (self.own, self.commons, self.registry):
-            if store is not None:
-                store.close()
-
-
-def open_shared(create: bool = False) -> tuple[Store, Store]:
-    """(registry, commons): the two stores every command may open. The commons is derived data, so a missing one is
-    recreated empty (each project then catches its projection up on its next command)."""
-    registry = open_store(base.registry_path(), "registry", create)
-    try:
-        commons = open_store(base.commons_path(), "commons", create=True)
-    except BaseException:
-        registry.close()
-        raise
-    return registry, commons
-
-
-@contextlib.contextmanager
-def open_for(project_id: str | None, create_own: bool = False) -> Iterator[Stores]:
-    """The stores a command answering for `project_id` may use: that project's store (when it has one, or with
-    `create_own`), the commons and the registry. No other project's store is ever opened here."""
-    registry, commons = open_shared()
-    own: Store | None = None
-    try:
-        path = base.project_store_path(project_id) if project_id else None
-        if path is not None and (create_own or path.exists()):
-            own = open_store(path, "project", create=create_own)
-        stores = Stores(registry, commons, own, project_id)
-        yield stores
-    finally:
-        for store in (own, commons, registry):
-            if store is not None:
-                store.close()
-
-
-def project_ids_on_disk() -> list[str]:
-    """The ids of every project store folder under the data home."""
-    folder = base.projects_dir()
-    if not folder.is_dir():
-        return []
-    return sorted(p.name for p in folder.iterdir() if (p / "store.sqlite").is_file())
-
-
-def open_all_projects(each: Callable[[str, Store], None]) -> None:
-    """Owner commands only: open every project store in turn and call `each(project_id, store)`."""
-    for project_id in project_ids_on_disk():
-        store = open_store(base.project_store_path(project_id), "project")
-        try:
-            each(project_id, store)
-        finally:
-            store.close()
-
-
 def canonical_dump(store: Store) -> str:
     """Every derived table as sorted JSON: identical for identical contents, whatever order rows were written in."""
     out: dict[str, list[list[Any]]] = {}
-    for table in schema.derived_tables(store.kind):
+    for table in schema.derived_tables():
         columns = [r[1] for r in store.conn.execute(f'PRAGMA table_info("{table}")') if r[1] != "rid"]
         rows = store.conn.execute(f'SELECT {", ".join(columns)} FROM "{table}"').fetchall()
         out[table] = sorted(([*r] for r in rows), key=lambda r: json.dumps(r, default=str))

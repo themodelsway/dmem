@@ -83,24 +83,14 @@ def home() -> Path:
     return Path(os.environ.get(HOME_ENV) or Path.home() / ".dmem")
 
 
-def registry_path() -> Path:
-    """The registry store: project identities, paths and sharing settings (no decision content)."""
+def db_path() -> Path:
+    """The one database file: every project, its folders and its decisions."""
+    return home() / "dmem.sqlite"
+
+
+def legacy_registry_path() -> Path:
+    """The registry of the earlier layout (one store per project); `dmem init` moves it into `db_path`."""
     return home() / "registry.sqlite"
-
-
-def commons_path() -> Path:
-    """The commons store: the derived, tech-only projection shared across projects."""
-    return home() / "commons" / "store.sqlite"
-
-
-def project_store_path(project_id: str) -> Path:
-    """One project's own store."""
-    return home() / "projects" / project_id / "store.sqlite"
-
-
-def projects_dir() -> Path:
-    """The folder that holds one sub-folder per project store."""
-    return home() / "projects"
 
 
 def backups_dir() -> Path:

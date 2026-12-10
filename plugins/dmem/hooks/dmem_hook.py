@@ -2,9 +2,10 @@
 
 Run by the agent as `python3 dmem_hook.py session-start|user-prompt|session-end` with the hook's JSON on standard
 input. It uses only the standard library and runs on Python 3.9 or newer, so it needs no environment of its own. It
-reads only the cache files that `dmem` writes, never a store. It tells the session's project by the commands' own
-identity rule (`src/dmem/identity.py`, which asks git for the checkout's root commits and `origin`) and shows nothing
-when that rule cannot tell or git does not answer within GIT_BUDGET. It prints nothing when it has nothing useful to say, and always exits 0.
+reads only the cache files that `dmem` writes, never the database. It tells the session's project by the commands'
+own rule (`src/dmem/identity.py`: the workspace folder, found from the files on disk without running git, and the
+project bound to it) and shows nothing when no project is bound there. It prints nothing when it has nothing useful
+to say, and always exits 0.
 """
 from __future__ import annotations
 
@@ -13,14 +14,12 @@ import json
 import os
 import re
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 BRIEF_LINES = 5
 HINT_LINES = 3
-GIT_BUDGET = 1.5          # seconds for all git calls of one run; the hooks are declared with a 3-second timeout
 SKILLS_LINE = ("Before settling a choice, use the recall-decisions skill; once a choice is settled, use the "
                "capture-decision skill.")
 
@@ -54,51 +53,20 @@ def identity_rule() -> Any:
     return module
 
 
-class OutOfTime(Exception):
-    """The git calls of this run used up GIT_BUDGET; the hook then shows nothing."""
-
-
-DEADLINE: list[float] = []       # set once per run by `start_clock`
-
-
-def start_clock() -> None:
-    """Start the run's git budget."""
-    DEADLINE[:] = [time.monotonic() + GIT_BUDGET]
-
-
-def quick_git(args: list[str], cwd: Path) -> str | None:
-    """`git <args>` in `cwd` within what is left of the run's budget.
-
-    Raises:
-        OutOfTime: the budget ran out before or during the call (a timed-out call would otherwise look like "not a
-            git checkout" and could match the wrong project).
-    """
-    left = (DEADLINE[0] if DEADLINE else time.monotonic() + GIT_BUDGET) - time.monotonic()
-    if left <= 0:
-        raise OutOfTime
-    out = identity_rule().run_git(args, cwd, timeout=left)
-    if DEADLINE and time.monotonic() >= DEADLINE[0]:
-        raise OutOfTime
-    return out
-
-
-def project_of(cwd: str, index: dict[str, Any]) -> str | None:
-    """The id of the project of `cwd` by the commands' own rule (git root commits and `origin`, else the exact
-    folder), or None when it belongs to no known project or the rule cannot tell which (then no brief is shown)."""
+def project_of(cwd: str, index: dict[str, Any], home: Path) -> str | None:
+    """The id of the project bound to the workspace of `cwd` (a worktree falls back to its main checkout's), or
+    None when no project is bound there (then nothing is shown)."""
     rule = identity_rule()
-    known = [{"id": pid, "roots": p.get("roots") or [], "remote": p.get("remote"), "strength": p.get("strength"),
-              "name": p.get("name")} for pid, p in index.get("projects", {}).items()]
-    found = rule.resolve(Path(cwd), quick_git, details=False)
-    try:
-        return rule.match(found, known, index.get("owners", {}).get(found.folder))
-    except rule.Ambiguous:
+    folders = index.get("folders")
+    if not isinstance(folders, dict):
         return None
+    return rule.lookup(rule.locate(Path(cwd), home), folders)
 
 
 def session_start(cwd: str, home: Path) -> list[str]:
     """The brief for the session's project: name, count, recent decisions, and the skills line."""
     index = read_json(home / "cache" / "index.json") or {}
-    project_id = project_of(cwd, index)
+    project_id = project_of(cwd, index, home)
     brief = read_json(home / "cache" / "brief" / f"{project_id}.json") if project_id else None
     if not brief or not brief.get("count"):
         return []
@@ -137,7 +105,7 @@ def user_prompt(cwd: str, prompt: str, home: Path) -> list[str]:
     """At most HINT_LINES lines naming this project's decided topics the prompt touches. Other projects' topics are
     never hinted: the hook runs outside the agent's sandbox, so it cannot tell which of them the session may read."""
     index = read_json(home / "cache" / "index.json") or {}
-    project_id = project_of(cwd, index)
+    project_id = project_of(cwd, index, home)
     if not project_id or not prompt:
         return []
     prompt_words = words(prompt)
@@ -147,7 +115,7 @@ def user_prompt(cwd: str, prompt: str, home: Path) -> list[str]:
 
 def session_end(payload: dict[str, Any], home: Path) -> None:
     """Append the finished session to the harvest queue (only in an initialized data home)."""
-    if not (home / "registry.sqlite").exists():
+    if not (home / "dmem.sqlite").exists():
         return
     entry = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),  # noqa: UP017  # runs on Python 3.9
              "session_id": payload.get("session_id"),
@@ -172,7 +140,6 @@ def run(event: str, payload: dict[str, Any], home: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     """Read the hook input, print what is useful, and always return 0."""
-    start_clock()
     try:
         payload = json.loads(sys.stdin.read() or "{}")
         lines = run(argv[1] if len(argv) > 1 else "", payload if isinstance(payload, dict) else {}, data_home())

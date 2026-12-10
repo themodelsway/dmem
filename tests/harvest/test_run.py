@@ -1,9 +1,8 @@
 """harvest spec: scan, windows, ingest and the done state, through the `dmem harvest` commands."""
 import json
 
-from dmem import base
 from tests.harvest.support import HarvestCase, ask_and_answer, claude_record, write_lines
-from tests.support import git_checkout, needs_git, opened_files, refer, sample_draft
+from tests.support import git_checkout, needs_git, refer, sample_draft
 
 
 class WindowsTests(HarvestCase):
@@ -70,6 +69,7 @@ class OwnershipTests(HarvestCase):
         mine = self.home / "work" / "al-pha"
         twin.mkdir()
         mine.mkdir()
+        self.dmem("init", "--cwd", mine)
         self.record(mine)
         folder = self.claude / "projects" / sources.slug(str(mine.resolve()))
         write_lines(folder / "s1.jsonl", ask_and_answer(twin.resolve()))
@@ -91,12 +91,15 @@ class OwnershipTests(HarvestCase):
 
     def test_history_at_an_old_folder_now_another_projects_is_left_out(self):
         old_place = self.home / "work" / "first"
-        needs_git(self, old_place, "git@example.com:acme/first.git")
+        needs_git(self, old_place)
+        self.dmem("init", "--cwd", old_place)
         self.record(old_place)
         new_place = self.home / "work" / "first-moved"
         old_place.rename(new_place)
+        self.json_of("project", "link", old_place, "--cwd", new_place)
         self.record(new_place, title="Seen after the move")
-        git_checkout(old_place, "git@example.com:acme/other.git")
+        git_checkout(old_place)
+        self.dmem("init", "--cwd", old_place)
         self.record(old_place, title="Another repository at the old folder")
         self.transcript(old_place, ask_and_answer(old_place.resolve()))
         self.assertEqual(self.windows(new_place)["windows"], [])
@@ -153,17 +156,6 @@ class ScanAndIngestTests(HarvestCase):
         self.assertEqual(code, 1)
         self.assertIn("why is required", err)
 
-    def test_opens_only_this_projects_store(self):
-        self.record(self.a)
-        self.record(self.b)
-        self.transcript(self.a, ask_and_answer(self.a))
-        for argv in (("harvest", "scan"), ("harvest", "windows")):
-            with opened_files() as seen:
-                code, _, err = self.dmem(*argv, "--cwd", self.a)
-            self.assertEqual(code, 0, err)
-            touched = {p for p in seen if p.startswith(str(base.projects_dir()))}
-            self.assertEqual(len(touched), 1, touched)
-
 
 class ProgressTests(HarvestCase):
     def test_two_drafts_with_one_source_in_a_batch_store_one(self):
@@ -182,7 +174,7 @@ class ProgressTests(HarvestCase):
         self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=json.dumps({"windows": [found["id"]]}))
         moved = self.a.parent / "alpha-moved"
         self.a.rename(moved)
-        self.json_of("project", "link", moved, "--to", "alpha")
+        self.json_of("project", "link", self.a, "--cwd", moved)
         self.assertEqual(self.windows(moved)["windows"], [])
 
 

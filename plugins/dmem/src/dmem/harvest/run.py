@@ -1,6 +1,6 @@
 """Harvest runs for the current project: scan, the next windows, ingest, and the done-state (harvest spec, D3).
 
-The done-state lives in the project's own store (meta `harvest`): the ids of windows already handled and the size
+The done-state is the project's own state in the database (`harvest`): the ids of windows already handled and the size
 and modification time of files whose windows are all handled (those files are not read again until they change).
 Window ids do not depend on where the project's folder is, so a moved project keeps its progress. Ingest checks
 repeats, records the drafts and marks the windows done in one transaction. Window text is never stored.
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import operations, projects, queries, registry
+from dmem import ledger, operations, queries, registry
 from dmem.base import ToolError
 from dmem.harvest import sources, windows
 from dmem.harvest.sources import Source
@@ -29,20 +29,20 @@ class Pending:
     by_source: list[tuple[Source, list[dict[str, Any]]]]
 
 
-def load_state(own: Store | None) -> dict[str, Any]:
-    """The project's harvest state ({"done": [...], "files": {...}}), empty without a store or a state."""
-    state = own.meta_get(STATE_KEY) if own is not None else None
+def load_state(store: Store, project_id: str | None) -> dict[str, Any]:
+    """The project's harvest state ({"done": [...], "files": {...}}), empty without a project or a state."""
+    state = ledger.meta_get(store.conn, project_id, STATE_KEY) if project_id else None
     if not isinstance(state, dict):
         return {"done": [], "files": {}}
     return {"done": list(state.get("done") or []), "files": dict(state.get("files") or {})}
 
 
-def save_files(own: Store, files: dict[str, list[int]]) -> None:
+def save_files(store: Store, project_id: str, files: dict[str, list[int]]) -> None:
     """Remember fully handled files (merged with what another session saved meanwhile)."""
-    with own.transaction(write=True):
-        state = load_state(own)
+    with store.transaction(write=True) as conn:
+        state = load_state(store, project_id)
         state["files"].update(files)
-        own.meta_put(STATE_KEY, state)
+        ledger.meta_put(conn, project_id, STATE_KEY, state)
 
 
 def stamp(path: Path) -> list[int]:
@@ -54,26 +54,21 @@ def stamp(path: Path) -> list[int]:
     return [info.st_mtime_ns, info.st_size]
 
 
-def roots_of(view: queries.View, cwd: Path) -> tuple[str, list[str]]:
-    """(the project's current folder, every folder it was seen in that is still its own), all as real paths.
-
-    A folder where another project has been seen since (a different repository now at an old path) is left out,
-    because its history may be that project's.
-    """
-    folder = os.path.realpath(projects.resolve(cwd).folder)
-    project = view.project
-    conn = view.stores.registry.conn
-    seen = [p["path"] for p in registry.paths(conn, project["id"])
-            if registry.by_path(conn, p["path"]) == project["id"]] if project else []
-    return folder, list(dict.fromkeys([folder, *(os.path.realpath(p) for p in seen)]))
+def roots_of(view: queries.View) -> tuple[str, list[str]]:
+    """(the workspace folder, every folder bound to its project), all as real paths. A folder bound to another
+    project is never among them, because its history is that project's."""
+    folder = os.path.realpath(view.place.root)
+    bound = [f["path"] for f in registry.folders(view.store.conn, view.project["id"])] if view.project else []
+    return folder, list(dict.fromkeys([folder, *(os.path.realpath(p) for p in bound)]))
 
 
 def pending(cwd: Path) -> Pending:
     """Every undone window of the project of `cwd`; files found fully done are remembered in its store."""
-    with queries.reading(cwd) as view:
-        folder, roots = roots_of(view, cwd)
-        own = view.stores.own
-        state = load_state(own)
+    with queries.reading(cwd, refer=[]) as view:
+        if view.project is None:
+            raise ToolError(operations.NOT_SET_UP)
+        folder, roots = roots_of(view)
+        state = load_state(view.store, view.project_id)
         done, files = set(state["done"]), state["files"]
         found: list[tuple[Source, list[dict[str, Any]]]] = []
         finished: dict[str, list[int]] = {}
@@ -86,8 +81,8 @@ def pending(cwd: Path) -> Pending:
                 found.append((source, left))
             else:
                 finished[key] = stamp(source.path)
-        if finished and own is not None:
-            save_files(own, finished)
+        if finished and view.project_id:
+            save_files(view.store, view.project_id, finished)
         return Pending(view.project, found)
 
 
@@ -125,8 +120,8 @@ def ingest(cwd: Path, raw: Any) -> dict[str, Any]:
     window_ids = [str(w) for w in raw.get("windows", [])]
     repeats: list[str] = []
 
-    def before(own: Store, drafts: list[Any]) -> list[Any]:
-        known = {r[0] for r in own.conn.execute("SELECT hash FROM sources WHERE hash IS NOT NULL")}
+    def before(store: Store, project_id: str, drafts: list[Any]) -> list[Any]:
+        known = ledger.source_hashes(store.conn, project_id)
         fresh = []
         for draft in drafts:
             digest = draft["source"].get("hash")
@@ -135,9 +130,9 @@ def ingest(cwd: Path, raw: Any) -> dict[str, Any]:
                 continue
             known |= {digest} if digest else set()
             fresh.append(draft)
-        state = load_state(own)
+        state = load_state(store, project_id)
         state["done"] = sorted(set(state["done"]) | set(window_ids))
-        own.meta_put(STATE_KEY, state)
+        ledger.meta_put(store.conn, project_id, STATE_KEY, state)
         return fresh
 
     stored = operations.record(cwd, raw.get("drafts", []), review="unreviewed", before=before, allow_empty=True)

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from dmem import model, project_store, render, topics
+from dmem import model, ledger, render, topics
 from dmem.base import ToolError
 
 WEIGHTS: Final[dict[str, float]] = {"text": 0.45, "topics": 0.35, "same_problem": 0.2}
@@ -57,7 +57,7 @@ def match(draft: dict[str, Any], row: dict[str, Any], best_text: float) -> dict[
     """The match object of one candidate: its score and the reasons behind it."""
     text = row["text_score"] / best_text if best_text > 0 else 0.0
     overlap = topic_overlap(draft["topics"], row["topics"])
-    same = bool(draft["problem"]) and project_store.norm(draft["problem"]) == project_store.norm(row["problem"])
+    same = bool(draft["problem"]) and ledger.norm(draft["problem"]) == ledger.norm(row["problem"])
     score = WEIGHTS["text"] * text + WEIGHTS["topics"] * overlap + WEIGHTS["same_problem"] * same
     shared = sorted(set(weighted_topics(draft["topics"])) & set(weighted_topics(row["topics"])))
     return {"score": round(score, 3), "same_problem": same, "text": round(text, 3), "topics": round(overlap, 3),

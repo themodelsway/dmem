@@ -1,19 +1,29 @@
 # The `dmem` command
 
 `dmem` records and recalls the decisions made in your projects. Every command answers for the project of the
-current folder (or `--cwd DIR`). Output is JSON by default, because the coding agent is the main reader; add
+current workspace (or `--cwd DIR`), and sees no other project except the ones its settings refer to; the browser
+(`dmem ui`) is the place to see and manage every project. Output is JSON by default, because the coding agent is the main reader; add
 `--format text` for a compact form for people. Problems print one line on standard error with status 1; bad
 arguments give status 2.
 
 ## Setting up
 
-- `dmem init` creates the data home (`~/.dmem`, or `DMEM_HOME`) and, when this workspace has none, its settings
-  (see [Referred projects](#referred-projects)). Running it again changes nothing.
-- `dmem status` shows the data folder, this project's decision count and the number of shared tech decisions visible
-  from the referred projects.
+- `dmem init` creates the data home (`~/.dmem`, or `DMEM_HOME`, holding one database file, `dmem.sqlite`) and sets up
+  this workspace. It first works out where it is:
+  - already set up (`.dmem/config.toml` here and the folder bound to a project): nothing changes;
+  - a git worktree: it joins its main checkout's project (made first when needed) and starts with the main
+    checkout's referred projects. A worktree is never a separate project;
+  - a git checkout or a folder without git: the project already bound to this exact folder, else a new project named
+    after the folder.
+  It then writes `.dmem/config.toml` and `.dmem/.gitignore` when missing. Which folder is which project is kept in
+  the database, keyed by the folder's path; the settings file holds no database key. dmem never runs git and never
+  reads a remote: the workspace is the nearest folder holding `.dmem/config.toml`, not above a checkout's top folder
+  (or the home folder), else the checkout's top folder, else the folder itself.
+- A command in a folder that is not set up changes nothing and says to run `dmem init`.
+- `dmem status` shows the data folder, the workspace and its kind, this project's decision count and the number of
+  shared tech decisions visible from the referred projects.
 - `dmem status --setup` prints one word: `ok`, `not-initialized`, `store-error` or `no-workspace` (this workspace has
-  no settings yet; `dmem init` writes them). It checks only the registry, the shared store and this project's store,
-  so another project's damaged store does not stop this one.
+  is not set up yet; `dmem init` sets it up).
 
 ## Recording
 
@@ -96,17 +106,13 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 
 - `dmem export --format jsonl -o decisions.jsonl` writes this project's decisions as JSON lines; `--format md` writes
   one Markdown document; `dmem export --format adr -o docs/adr` writes one ADR-style Markdown file per decision.
-- `dmem export --all --format jsonl -o all.jsonl` exports every project (an owner command; it needs `-o`).
-- `dmem backup` copies every store into a dated folder under `backups/` (the newest 10 are kept).
-- `dmem restore backups/20261201T090000Z --project alpha` restores one project's store; a safety backup is taken
-  first. Without `--project` it restores every store, and the live stores become exactly the backup's set: a
-  project store the backup does not have is removed (it stays in the safety backup). A full restore first checks
-  the backup's `manifest.json`: the folder must hold exactly the stores it lists, each of the kind listed, and its
-  registry must know every project store in it, and every project it knows must have its store there (or be
-  listed as having none); otherwise nothing changes. A project made while the backup runs is included. A backup folder without a manifest (made
-  by an earlier version) restores single projects only. If a copy fails, the safety backup is put back. If a restore is stopped partway, restore the safety backup to get the previous state.
-- `dmem rebuild` rebuilds this project's derived tables from its events; `dmem rebuild --all` rebuilds every project
-  and the shared store.
+- `dmem export --all` adds the shared tech decisions of the referred projects. To see every project, use `dmem ui`.
+- `dmem backup` copies the database into a dated folder under `backups/` (the newest 10 are kept).
+- `dmem restore backups/20261201T090000Z` restores the whole database; a safety backup is taken first, and if the
+  copy fails it is put back. `--project alpha` restores only that project's decisions (this project or a referred
+  one), in one transaction; other projects and every folder binding stay as they are.
+- `dmem rebuild` rebuilds this project's decisions from its events; `dmem rebuild --all` rebuilds the whole database.
+  Backup, full restore and `rebuild --all` are whole-file maintenance and print no decisions.
 
 ## Harvesting history
 
@@ -127,10 +133,10 @@ cuts them into windows; the agent (with the `harvest-decisions` skill) decides w
   `~/.claude`) and Codex sessions (under `CODEX_HOME`, default `~/.codex`) whose recorded working folder is one of
   the project's folders or below one with no other git checkout in between, the sessions queued by the hooks, the
   project's agent memory files, its `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` (by section), and its OpenSpec
-  `design.md` files (by `###` heading). A folder the project was seen in counts only while no other project has been
-  seen there since (a different repository at an old path has its own history). A transcript that records no working folder is left out, and an agent memory
+  `design.md` files (by `###` heading). Every folder bound to the project counts; a folder bound to another project
+  does not (its history is that project's). A transcript that records no working folder is left out, and an agent memory
   folder counts only when its transcripts show it is this project's (a folder name alone is not proof).
-- The project's own store remembers the windows handled and the files with nothing left, so a later run reads only
+- The database remembers, per project, the windows handled and the files with nothing left, so a later run reads only
   what is new. Window ids do not depend on where the project's folder is, so a moved project keeps its progress.
   Window text is never stored.
 
@@ -138,10 +144,10 @@ cuts them into windows; the agent (with the `harvest-decisions` skill) decides w
 
 The plugin's hooks run a small script with the first `python3` on the path (3.9 or newer). Codex runs a plugin's
 bundled hooks only after the user trusts them, so a Codex user trusts the dmem hooks once after installing; Claude
-Code runs them once the plugin is enabled. The script reads only cache files and never opens a store. It tells the
-session's project by the same rule as the commands (git root commits and `origin`, else the exact folder) and prints
-nothing when that rule finds no project or could give the folder to several; it also prints nothing when it has
-nothing useful to say:
+Code runs them once the plugin is enabled. The script reads only cache files and never opens the database or runs
+git. It tells the session's project by the same rule as the commands (the workspace folder, read from the files on
+disk, and the project bound to it) and prints nothing when no project is bound there; it also prints nothing when it
+has nothing useful to say:
 
 - **Session start:** a brief of at most 8 lines: the project, how many decisions it has, the 5 most recent, and a
   line naming the two skills.
@@ -151,8 +157,8 @@ nothing useful to say:
 - **Session end:** one line in `harvest/queue.jsonl` in the data home (session id, transcript path, folder, time),
   for the harvest to read later.
 
-Every `dmem` command refreshes the caches in `cache/` from the stores it already has open: `index.json` (projects,
-their identity, folders and sharing; no decisions or topics) and `brief/<project>.json` (one project's own decisions). `dmem rebuild --all`
+Every `dmem` command refreshes the caches in `cache/` from the database it already has open: `index.json` (the bound
+folders and their project ids; no names, decisions or topics) and `brief/<project>.json` (one project's own decisions). `dmem rebuild --all`
 and `dmem restore` clear them, and the next command in a project fills its part again. The caches can be deleted at
 any time.
 
@@ -162,30 +168,27 @@ any time.
   `--topic T` and `--unreviewed-only`, combined); nothing changes without `--apply`. `--apply` removes only the
   decisions named by id (those approved from the dry run), each still matching any filter given: `dmem prune D-4HXA
   D-9Q2M --status retracted --apply`. If one no longer matches, nothing changes. A backup is taken first; then, in one
-  transaction that holds the project's store so no other session can write meanwhile, the decisions leave the shared
-  store, they and every link to them are removed from the project's event log, and one `store.pruned` event records
+  transaction that holds the database so no other session can write meanwhile, they and every link to them are
+  removed from the project's event log, and one `store.pruned` event records
   only the ids and filters. The backup still holds them: delete that backup
   folder to remove them completely. A decision that replaced one that is kept cannot be pruned alone. The browser's
-  Clean up view does the same across projects (see Browsing).
+  Clean up view does the same across projects, in one transaction: all of the choice goes, or none (see Browsing).
 - `dmem topics merge logs logging` moves every decision of this project from `logs` (and the topics below it) to
   `logging`, one edit each.
 
 ## Projects
 
-- `dmem project list` lists this project and the referred projects visible here; `dmem project list --all` lists
-  every project.
-- `dmem project show alpha` shows a project's identity and every folder it was seen in.
+- `dmem project list` lists this project and the referred projects used here, and names any referred project left
+  out on this run with the reason. The command line never lists other projects; the browser (`dmem ui`) shows them
+  all.
+- `dmem project show alpha` shows this project (or a referred one) and every folder bound to it.
 - `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely, from that
-  moment on; `dmem project set alpha sharing tech` shares its technology decisions again.
-- `dmem project refresh` checks every project's folder: a moved git checkout found near the known folders (or under
-  `--roots DIR`) is linked when the identity rule gives it to that project (same history and `origin`, so a fork is
-  never taken for it), and a missing one is reported; decisions are always kept.
-- `dmem project link ../new-place --to alpha` adds a folder to a project by hand. It is refused for a folder of
-  another project, and for a folder the commands would not give to that project (a fork, another history, or a
-  folder outside git for a git project), since commands there would not use it.
-- A repository and its fork are separate projects (their `origin` differs). A checkout of the same history without
-  an `origin` joins the project it was last seen in; if it could belong to several, the command stops and asks for
-  `git remote add origin URL`.
+  moment on; `dmem project set alpha sharing tech` shares its technology decisions again. It works on this project
+  or a referred one.
+- `dmem project link ../old-place` makes this workspace use the project bound to another folder: for a moved or
+  recloned folder (a new path is a new project otherwise). When the old folder is gone, its binding is released, so
+  a checkout made there later is a new project. It is refused when this workspace is already a project with
+  decisions; move or merge projects in the browser.
 
 ## Referred projects
 
@@ -199,19 +202,19 @@ infra = "../infra"
 ```
 
 - A folder may start with `~` or be relative to the workspace. The name is a label for `--refer-other-projects`.
-- On every command, a referred project is used only when its folder is the folder dmem last saw that project in, the
-  project shares (`sharing tech`), and the folder can be opened from the running session. `dmem` runs inside the
+- On every command, a referred project is used only when its folder is bound to that project, the project shares (`sharing tech`), and the folder can be opened from the running session. `dmem` runs inside the
   agent's sandbox, so a folder the agent may not read is left out. This follows the agent host's folder permissions;
   it does not stop a process that can read the data home directly.
-- The first `dmem init` in a workspace writes the file, referring every other sharing project whose folder it can
-  open and that is still that project's, and prints their names. It never changes an existing file; edit it to add
-  or remove projects. Without the file a workspace sees only its own decisions.
+- `dmem init` writes the file with no referred project (a worktree starts with its main checkout's), so the command
+  line never names a project the workspace was not given. It never changes an existing file; edit it to add or
+  remove projects.
 
 ## What crosses projects
 
-Each project has its own store. Business and project-specific decisions (`scope: project`) never leave it. Technology
-decisions (`scope: tech`) of projects that share are copied into a separate shared store, without thread names,
-sources or people, and only that store is read when another project looks across, for the projects it refers to.
+All projects live in one database file, and isolation is enforced in dmem's code: every query names the projects it
+may see. A command sees its own project's decisions, and of the projects its settings refer to only the technology
+decisions (`scope: tech`, not retracted, of a project that shares), without thread names, sources or people.
+Business and project-specific decisions (`scope: project`) never reach another project's command.
 
 dmem sends nothing anywhere and calls no model or network service. Its output (hook lines, command output, harvest
 windows) goes to the agent session that runs it, which is governed by that agent host's own data handling: that is

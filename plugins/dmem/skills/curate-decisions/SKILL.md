@@ -18,10 +18,10 @@ removes for good and is for content the user does not want kept at all.
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
     > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
-  - `no-workspace`: run `dmem init` (it writes this workspace's `.dmem/config.toml`, never committed), then tell the
-    user in one line, with the names it printed:
-    > I set up this workspace's decision memory; it may refer to these other projects: <names>. Say if you
-    > want that changed.
+  - `no-workspace`: run `dmem init` (it binds this folder to its project and writes `.dmem/config.toml`, never
+    committed), then tell the user in one line, with the project it printed:
+    > I set up this workspace's decision memory as project <name>. It sees no other project until you add one to
+    > this workspace's settings.
 
     To change it, edit `[referred-projects]` in `.dmem/config.toml`.
   - `store-error`: stop using the memory for this session and tell the user:
@@ -53,10 +53,9 @@ If prune refuses because a decision replaced one that is kept, prune both or nei
 
 ## Moved folders
 
-- `dmem project refresh` checks every project's folder; a moved git checkout found nearby is linked, and a
-  missing one is reported (its decisions are kept). Pass `--roots <folder>` to search elsewhere.
-- `dmem project link <folder> --to <project>` adds a folder to a project by hand (for a folder that is not a git
-  checkout).
+- A moved or recloned folder is a new path, so it is a new project until it is linked: in the new folder, run
+  `dmem project link <old folder>` to keep using the old folder's project. Other changes to projects (moving or
+  merging them, seeing every project) are in the browser: `dmem ui`.
 
 ## Topics
 

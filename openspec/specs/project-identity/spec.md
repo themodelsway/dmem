@@ -2,74 +2,88 @@
 
 ## Purpose
 
-Resolve a working folder to a stable project identity. Decisions then belong to the project rather than to a folder path, clones, worktrees and moves keep their history, and each project controls what it shares.
+Tell which project a working folder belongs to, from the local folder alone, the same way with and without git. Decisions then belong to a project, a git worktree shares its main checkout's project, and each project controls what it shares.
 
 ## Requirements
 
-### Requirement: Identity from git history
-For a folder inside a git repository with at least one commit, the project identity SHALL be its root commits (all of them, sorted) plus the normalized `origin` URL. The `origin` URL is normalized by lowercasing the host, removing credentials and a trailing `.git`, and treating ssh and https forms as equal.
+### Requirement: The workspace folder
+A command SHALL use the current directory, or `--cwd DIR` when given, and find its workspace: the nearest folder at or above it that holds `.dmem/config.toml`, never above a git checkout's top folder (the first folder holding `.git`) nor above the home folder; when none is found, the checkout's top folder, else the folder itself. A `.dmem` folder that is the data home SHALL NOT count.
 
-#### Scenario: Clone in another folder
-- **WHEN** a decision is recorded from a clone of a repository that already has decisions, in a different folder, with the same `origin`
-- **THEN** the decision goes into the existing project's store, and a new Path is added to the project
+#### Scenario: Subfolder of a set-up folder
+- **WHEN** a command runs in `notes/` inside a set-up folder without git
+- **THEN** it answers for that folder's project
+
+#### Scenario: Nested repository
+- **WHEN** a command runs inside a git checkout nested in a set-up folder
+- **THEN** the workspace is the nested checkout's top folder, which is not set up
+
+### Requirement: Local path only, no git calls
+dmem SHALL tell a workspace's kind from the files on disk and SHALL NOT run git or read any remote. A `.git` folder, or a `.git` file pointing into `.git/modules/` (a submodule), is a `git` checkout; a `.git` file pointing into another checkout's `.git/worktrees/` is a `worktree` of that main checkout; a `.git` file pointing into a bare repository's `worktrees/` is a `bare-worktree`; no `.git` is a `folder`. The checked-out branch SHALL be read from `HEAD`.
+
+#### Scenario: Git is never run
+- **WHEN** any command or hook runs in a git checkout while running git would fail
+- **THEN** it works the same
+
+### Requirement: Binding by path
+Which project a workspace is SHALL be kept in the database as a binding from the workspace folder's real path to a project, stored as events (`project.created`, `folder.bound`, `folder.unbound`). A folder is bound to at most one project. Only `dmem init`, `dmem project link` and the browser SHALL bind a folder. The settings file SHALL NOT hold a database key. A command in a folder that is not bound SHALL change nothing and say to run `dmem init`.
+
+#### Scenario: Not set up
+- **WHEN** `dmem record` runs in a folder that is not bound
+- **THEN** it exits 1, names `dmem init`, and nothing is created
+
+### Requirement: Init works out the situation first
+`dmem init` SHALL first find whether the workspace is already set up (settings present and the folder bound), then its kind, then bind: a worktree to its main checkout's project (creating and binding the main checkout's project first when needed), a checkout or folder to the project already bound at that exact path, else to a new project named after the folder. A worktree SHALL never be a separate project. Settings found in a folder that is not bound (a copied folder) SHALL be said and set up as new. A worktree of a bare repository gets its own project, and init says how to share another folder's instead.
+
+#### Scenario: Run twice
+- **WHEN** `dmem init` runs again in a set-up workspace
+- **THEN** it says the workspace is already set up as its project and changes nothing
 
 #### Scenario: Worktree
-- **WHEN** a decision is recorded from a `git worktree` of a known repository
-- **THEN** it belongs to the same project as the main checkout
+- **WHEN** `dmem init` runs in a `git worktree`
+- **THEN** the worktree uses its main checkout's project, and a worktree that was never set up also finds that project
 
-### Requirement: Forks and late remotes
-The same root commit with different `origin` URLs SHALL resolve to different projects. The same root commit where one side has no `origin` SHALL resolve to the existing project. When more than one known project could match that way, the folder SHALL resolve to the project it was last seen in; if it was never seen, the command SHALL exit 1 without reading or changing anything, list the candidate projects, and ask for the repository's `origin` to be set.
+#### Scenario: Deleted settings
+- **WHEN** a bound folder's `.dmem` is deleted and `dmem init` runs there
+- **THEN** the folder keeps its project and the settings are written again
 
-#### Scenario: Fork
-- **WHEN** a repository and its fork share a root commit and have different `origin` URLs
-- **THEN** they are two projects, with two separate stores
+### Requirement: Moved and recloned folders
+A moved or recloned folder SHALL be a new path and so a new project, unless `dmem project link OLD_FOLDER`, run in it, attaches it to the project bound at the old folder. When the old folder no longer exists, its binding SHALL be released. Linking SHALL be refused when the workspace is already a project that holds decisions.
 
-#### Scenario: Checkout without origin of a repository and its fork
-- **WHEN** a repository and its fork are both known projects, and a decision is recorded from a new checkout of the same history with no `origin`
-- **THEN** the command exits 1, names both projects, asks for `git remote add origin URL`, and records nothing
+#### Scenario: Moved folder
+- **WHEN** a set-up folder is moved and `dmem project link <old path>` runs in the new place
+- **THEN** the new place is that project, and a folder created later at the old path is a new project
 
-#### Scenario: Remote added later
-- **WHEN** a local repository with decisions later gets an `origin`
-- **THEN** new decisions still go to the same project, and its stored remote is updated
-
-### Requirement: Weak identity fallback
-A folder that is not in a git repository, that is in a repository with no commits, or that is in a shallow clone whose root cannot be trusted, SHALL use its absolute path as identity, flagged `weak`. A shallow clone whose normalized `origin` matches a known project SHALL resolve to that project.
-
-#### Scenario: Plain folder
-- **WHEN** a decision is recorded from a folder that is not in a git repository
-- **THEN** the project is created with identity strength `weak`, and `dmem project show` says so
-
-### Requirement: Registry holds identity only
-Project identities, names, paths and sharing settings SHALL be kept in the registry store as events. The registry SHALL NOT hold any decision content.
+### Requirement: Registry holds no decision content
+The `projects` and `folders` tables SHALL hold project ids, names, sharing settings and bound folders only, never decision content.
 
 #### Scenario: Registry content
-- **WHEN** the registry is inspected after decisions were recorded in two projects
-- **THEN** it holds project ids, names, identities, paths and sharing settings, and no decision text
+- **WHEN** the registry tables are inspected after decisions were recorded in two projects
+- **THEN** they hold ids, names, sharing settings and folders, and no decision text
 
 ### Requirement: Project id and name
-Each project SHALL get a stable id `P-` followed by a ULID when it is first seen, and a name taken from the repository folder name. Either SHALL be accepted by `--project`.
+Each project SHALL get a stable id `P-` followed by a ULID when it is created, and a name taken from its folder name. Either SHALL be accepted where a command names a project it may see.
 
-#### Scenario: Ambiguous name
-- **WHEN** two projects share the name `app`
-- **THEN** `--project app` exits 1 and lists both projects with their ids
+#### Scenario: Name or id
+- **WHEN** `dmem project show alpha` or `dmem project show P-...` runs in alpha's workspace
+- **THEN** both show the same project
 
 ### Requirement: Identity resolved at write time
-Commands that need a project SHALL use the current directory, or `--cwd DIR` when given. The resolved project id SHALL be stored in the events, so that rebuild never runs git.
+The project id SHALL be stored in every event, so that rebuild never looks at a folder.
 
-#### Scenario: Rebuild without the repository
+#### Scenario: Rebuild without the folder
 - **WHEN** a project's folder is deleted and `dmem rebuild --all` is run
 - **THEN** the project and its decisions are rebuilt unchanged
 
 ### Requirement: Sharing setting
-Each project SHALL have `sharing` set to `tech` (the default) or `none`, changed with `dmem project set P sharing tech|none` and stored as a registry event (see project-isolation for its effect on the commons).
+Each project SHALL have `sharing` set to `tech` (the default) or `none`, changed with `dmem project set P sharing tech|none` (for this project or a referred one) and stored as an event (see project-isolation for its effect).
 
 #### Scenario: Default sharing
-- **WHEN** a project is first seen
+- **WHEN** a project is created
 - **THEN** its sharing is `tech`, and `dmem project show` reports it
 
 ### Requirement: Project listing respects isolation
-Inside a project, `dmem project list` SHALL list the current project and the projects whose sharing is `tech`. Projects with `sharing none` SHALL appear only with `--all`. `dmem project show P` SHALL list P's paths, with first and last seen dates.
+`dmem project list` SHALL list the current project and the referred projects used on this run, name each referred project left out with its reason, and point to the browser for every project. `dmem project show P` SHALL list P's bound folders. The command line SHALL NOT list or name any other project.
 
-#### Scenario: Private project hidden
-- **WHEN** `client_app` has `sharing none` and `dmem project list` runs inside another project
-- **THEN** client_app is not listed, and `dmem project list --all` lists it
+#### Scenario: Unreferred project
+- **WHEN** `dmem project show beta` runs in a workspace that does not refer to beta
+- **THEN** it exits 1 and points to `dmem ui`

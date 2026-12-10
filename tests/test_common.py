@@ -66,9 +66,8 @@ class HideHomeTests(unittest.TestCase):
 class HomeFolderTests(HomeCase):
     def test_dmem_home_decides_every_path(self):
         self.assertEqual(base.home(), self.home)
-        self.assertEqual(base.registry_path(), self.home / "registry.sqlite")
-        self.assertEqual(base.project_store_path("P-1"), self.home / "projects" / "P-1" / "store.sqlite")
-        self.assertEqual(base.commons_path(), self.home / "commons" / "store.sqlite")
+        self.assertEqual(base.db_path(), self.home / "dmem.sqlite")
+        self.assertEqual(base.backups_dir(), self.home / "backups")
 
     def test_default_home_without_the_variable(self):
         os.environ.pop("DMEM_HOME")

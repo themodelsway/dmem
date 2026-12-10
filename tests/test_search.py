@@ -1,9 +1,10 @@
 import unittest
 from unittest import mock
 
-from dmem import operations, schema, search
-from tests.store.support import project_store
-from tests.support import StoreCase, sample_draft
+from dmem import operations, schema, search, stores
+from dmem.ledger import Scope
+from tests.store.support import database
+from tests.support import StoreCase, project_id, sample_draft
 
 
 class SearchCase(StoreCase):
@@ -17,12 +18,13 @@ class SearchCase(StoreCase):
                          topics=["area-a/item-b"]),
             sample_draft(title="Token budget for beta", problem="How many tokens per eval run?",
                          decision="Cap at 50k tokens", topics=["cost"]),
-        ], self.git)
-        self.store = project_store(self.a, self.git)
+        ])
+        self.store = database()
         self.addCleanup(self.store.close)
+        self.scope = Scope(own=(project_id(self.a),))
 
     def titles(self, **filters):
-        rows = search.candidates(self.store.conn, "project", search.Filters(**filters))
+        rows = search.candidates(self.store.conn, self.scope, search.Filters(**filters))
         return [r["title"] for r in sorted(rows, key=lambda r: -r["text_score"])]
 
 
@@ -34,18 +36,19 @@ class FilterBeforeLimitTests(StoreCase):
                  for n in range(search.TEXT_LIMIT + 1)]
         target = sample_draft(title="Option for workers", decision="Workers read one queue at a time, in order.",
                               topics=["topic-z"])
-        operations.record(self.a, [*crowd, target], self.git)
-        self.store = project_store(self.a, self.git)
+        operations.record(self.a, [*crowd, target])
+        self.store = database()
         self.addCleanup(self.store.close)
+        self.scope = Scope(own=(project_id(self.a),))
 
     def test_a_weak_text_match_that_passes_the_filter_is_kept(self):
         for fts in (True, False):
             with self.subTest(fts=fts), mock.patch.object(search, "has_fts", return_value=fts):
-                rows = search.candidates(self.store.conn, "project", search.Filters(query="queue", topic="topic-z"))
+                rows = search.candidates(self.store.conn, self.scope, search.Filters(query="queue", topic="topic-z"))
                 self.assertEqual([r["title"] for r in rows], ["Option for workers"])
 
     def test_the_limit_counts_only_rows_that_pass_the_filters(self):
-        rows = search.candidates(self.store.conn, "project", search.Filters(query="queue"))
+        rows = search.candidates(self.store.conn, self.scope, search.Filters(query="queue"))
         self.assertEqual(len(rows), search.TEXT_LIMIT)
 
 
@@ -60,8 +63,8 @@ class TextTests(SearchCase):
         self.assertEqual(self.titles(problem="eval"), ["Token budget for beta"])
 
     def test_fallback_ranks_the_same_way(self):
-        fts = search.match_scores(self.store.conn, "project", "refresh token lifetime")
-        fallback = search.fallback_scores(self.store.conn, "project", "refresh token lifetime")
+        fts = search.match_scores(self.store.conn, self.scope, "refresh token lifetime")
+        fallback = search.fallback_scores(self.store.conn, self.scope, "refresh token lifetime")
         self.assertEqual(set(fts), set(fallback))
         self.assertEqual(max(fts, key=fts.get), max(fallback, key=fallback.get))
 
@@ -79,15 +82,38 @@ class TopicTests(SearchCase):
 
 class NoFtsTests(StoreCase):
     def test_store_without_fts5_still_searches(self):
-        with mock.patch.object(schema, "fts5_available", return_value=False):
-            operations.record(self.b, sample_draft(title="Refresh tokens last one day"), self.git)
-            store = project_store(self.b, self.git)
-        try:
-            self.assertFalse(search.has_fts(store.conn, "project"))
-            rows = search.candidates(store.conn, "project", search.Filters(query="refresh"))
+        operations.record(self.b, sample_draft(title="Refresh tokens last one day"))
+        with mock.patch.object(schema, "fts5_available", return_value=False), stores.opened() as store:
+            with store.transaction():
+                stores.rebuild_derived(store)
+            self.assertFalse(search.has_fts(store.conn))
+            rows = search.candidates(store.conn, Scope(own=(project_id(self.b),)), search.Filters(query="refresh"))
             self.assertEqual([r["title"] for r in rows], ["Refresh tokens last one day"])
-        finally:
-            store.close()
+
+
+class ScopeTests(StoreCase):
+    def setUp(self):
+        super().setUp()
+        operations.record(self.a, sample_draft(title="Alpha tech"))
+        operations.record(self.b, [sample_draft(title="Beta tech"), sample_draft(title="Beta private", scope="project"),
+                                   sample_draft(title="Beta gone")])
+        operations.retract(self.b, operations.record(self.b, sample_draft(title="Beta retracted"))[0]["id"])
+        self.alpha, self.beta = project_id(self.a), project_id(self.b)
+
+    def titles(self, scope, **filters):
+        with stores.opened() as store:
+            return sorted(r["title"] for r in search.candidates(store.conn, scope, search.Filters(status="any", **filters)))
+
+    def test_a_scope_never_selects_another_projects_rows(self):
+        self.assertEqual(self.titles(Scope(own=(self.alpha,))), ["Alpha tech"])
+        self.assertEqual(self.titles(Scope()), [])
+        self.assertEqual(self.titles(Scope(own=(self.alpha,)), query="beta"), [])
+
+    def test_a_shared_scope_holds_only_live_tech_decisions_of_a_sharing_project(self):
+        self.assertEqual(self.titles(Scope(shared=(self.beta,))), ["Beta gone", "Beta tech"])
+        with stores.opened() as store:
+            operations.set_sharing(store, {"id": self.beta, "sharing": "tech"}, "none")
+        self.assertEqual(self.titles(Scope(shared=(self.beta,))), [])
 
 
 if __name__ == "__main__":

@@ -14,12 +14,15 @@ To start using it (load the plugin, then get decisions in as you work, from past
 ## How data is kept
 
 - Everything stays on your computer, under `~/.dmem` (or the folder named by `DMEM_HOME`).
-- Each project has its own store file. Business and project-specific decisions never leave it.
+- All projects live in one database file, and isolation is enforced in dmem's code: every query names the projects
+  it may see. Business and project-specific decisions never reach another project.
 - dmem sends nothing anywhere and calls no model; what it prints goes only to the agent session you run.
-- Technology decisions from projects that share them are copied into a separate shared store, without branch names,
-  sources or people, so other projects can learn from them. A project can turn sharing off.
-- A workspace sees another project's shared decisions only when its `.dmem/config.toml` (never committed) refers to
-  that project, and only while the session can open that project's folder.
+- A project is a folder, told by its local path only (dmem never runs git or reads a remote); a git worktree belongs
+  to its main checkout's project.
+- On the command line (what agents run), a workspace sees its own project, plus the technology decisions of the
+  projects its `.dmem/config.toml` (never committed) refers to, without branch names, sources or people, and only
+  while the session can open that project's folder. A project can turn sharing off.
+- The browser (`dmem ui`) is yours: it shows every project, to review, correct and delete for good.
 - Every change is kept as an append-only event, so decisions are superseded or retracted, never silently rewritten.
 
 ## Development

@@ -61,74 +61,55 @@ Importing any `dmem` module SHALL NOT read or write files, open databases or sta
 - **THEN** the folder is still empty afterwards
 
 ### Requirement: Data home
-User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as `registry.sqlite`, `projects/<project-id>/store.sqlite`, `commons/store.sqlite`, `backups/` and `config.json`. Nothing SHALL be written inside the repository or the plugin folder.
+User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as one database file `dmem.sqlite`, `cache/`, `harvest/`, `backups/` and `config.json`. The only file written elsewhere is a workspace's own settings, `.dmem/config.toml` and `.dmem/.gitignore` in the workspace folder. Nothing SHALL be written inside the plugin folder.
 
 #### Scenario: Overridden home
 - **WHEN** `DMEM_HOME=/tmp/x dmem init` is run
-- **THEN** the registry, commons and config are created under `/tmp/x`, and nothing is created under `~/.dmem`
+- **THEN** the database and config are created under `/tmp/x`, and nothing is created under `~/.dmem`
 
 ### Requirement: Idempotent init
-`dmem init` SHALL create the data home, the registry, the commons store and a default `config.json`, and the current workspace's settings when it has none (project-isolation, First workspace settings). Project stores SHALL be created when a project is first used. Running `init` again SHALL change nothing and keep all data.
+`dmem init` SHALL create the data home, the database and a default `config.json` when missing, then set up the current workspace (project-identity, Init works out the situation first). Running `init` again SHALL change nothing and keep all data. When it finds data of the earlier layout (a registry, a commons and one store per project) and no database, it SHALL move every project, its folder, decisions and harvest progress into the database once, and keep the old files in a backup folder.
 
 #### Scenario: Second init
 - **WHEN** `dmem init` is run on a home that already has recorded decisions
-- **THEN** it exits 0, reports that the home already exists, and every decision is still present
+- **THEN** it exits 0, says the workspace is already set up, and every decision is still present
+
+#### Scenario: Earlier layout
+- **WHEN** `dmem init` runs on a home that holds only the earlier layout
+- **THEN** every project and decision is in the database afterwards, the old files are under `backups/`, and other commands asked for `dmem init` until then
 
 ### Requirement: Setup state for skills
-`dmem status --setup` SHALL print exactly one word: `ok`, `not-initialized`, `store-error` or `no-workspace` (the workspace has no `.dmem/config.toml`). It SHALL open only the registry, the commons and the current project's store, so a damaged store of another project never stops this one. Without `--setup`, `dmem status` SHALL report the data path and, for the current project, its decision count, plus the number of shared tech decisions visible from the referred projects.
+`dmem status --setup` SHALL print exactly one word: `ok`, `not-initialized`, `store-error` (the database cannot be opened or fails SQLite's quick check) or `no-workspace` (the workspace is not bound to a project or has no `.dmem/config.toml`). Without `--setup`, `dmem status` SHALL report the data path, the workspace folder and its kind, the current project's decision count and the number of shared tech decisions visible from the referred projects.
 
 #### Scenario: Fresh machine
 - **WHEN** `dmem status --setup` is run before `dmem init`
 - **THEN** it prints `not-initialized` and exits 0
 
-#### Scenario: Another project's store damaged
-- **WHEN** only another project's store fails SQLite's integrity check
-- **THEN** `dmem status --setup` in this project prints `ok`
-
-#### Scenario: Damaged store
-- **WHEN** the current project's store fails SQLite's integrity check
-- **THEN** `dmem status --setup` prints `store-error`, and `dmem status` names the file and suggests `dmem restore`
+#### Scenario: Damaged database
+- **WHEN** the database fails SQLite's integrity check
+- **THEN** `dmem status --setup` prints `store-error`, and other commands name the file and suggest `dmem restore`
 
 ### Requirement: Backup
-`dmem backup` SHALL copy the registry, the commons and every project store into a new dated folder under `backups/`, using SQLite's online backup, so that each copy is consistent even while other sessions are writing.
+`dmem backup` SHALL copy the database into a new dated folder under `backups/`, using SQLite's online backup, so that the copy is consistent even while other sessions are writing. It is whole-file maintenance and prints no decision content.
 
 #### Scenario: Backup during writes
 - **WHEN** `dmem backup` runs while another session records a decision
-- **THEN** the backup completes, and every copied store passes SQLite's integrity check
+- **THEN** the backup completes, and the copy passes SQLite's integrity check
 
 ### Requirement: Restore
-`dmem restore BACKUP [--project P]` SHALL check every store it will copy, then back up the current state, then replace either all stores or only project P's store with the copies from BACKUP. It SHALL then rebuild the commons, and report what it replaced and removed. If a copy fails, it SHALL put the safety backup back and exit 1. If the process is stopped partway, restoring the safety backup recovers the previous state.
+`dmem restore BACKUP` SHALL check BACKUP's database (readable, a dmem database, not from a newer version), take a safety backup, and replace the whole database with BACKUP's. If the copy fails, it SHALL put the safety backup back and exit 1. `dmem restore BACKUP --project P` SHALL accept only the current project or a referred one, and SHALL replace only P's decision events and harvest progress with BACKUP's, in one transaction, then rebuild P's decisions; other projects and every folder binding stay as they are.
 
 #### Scenario: Restore one project
-- **WHEN** `dmem restore backups/2026-12-01T0900 --project project-b` is run
-- **THEN** a safety backup is taken first, only that project's store is replaced, the commons is rebuilt, and other projects are unchanged
+- **WHEN** `dmem restore backups/2026-12-01T0900 --project alpha` is run in alpha's workspace
+- **THEN** a safety backup is taken first, alpha's decisions are as they were in the backup, and other projects and folder bindings are unchanged
 
-#### Scenario: Unknown backup
-- **WHEN** the named backup folder does not exist or holds no stores
-- **THEN** nothing is changed, and stderr names the folder
+#### Scenario: Unknown or damaged backup
+- **WHEN** the named backup folder does not exist, or its file is damaged or not a dmem database
+- **THEN** nothing is changed, and stderr names the file
 
 #### Scenario: Copy fails partway
-- **WHEN** a copy fails during `dmem restore BACKUP`
-- **THEN** the stores are put back from the safety backup, and the command exits 1 naming that backup
-
-### Requirement: Full restore replaces the whole set
-A restore without `--project` SHALL make the live stores exactly BACKUP's set. A backup SHALL copy the project stores before the registry, then copy the store of any project the copied registry knows that was made while the backup ran, and end with a `manifest.json` listing every file with its store kind and, under `empty`, every registered project that has no store. Before changing anything, a full restore SHALL check that BACKUP holds exactly the files its manifest lists, that each is a store of the kind listed, that its registry knows every project store in it, and that every project its registry knows has a store in it or is listed as empty; a BACKUP without a registry or without a readable manifest SHALL be refused (one without a manifest still restores single projects). It SHALL remove each live project store that BACKUP does not have, which stays in the safety backup.
-
-#### Scenario: Full restore after a new project
-- **WHEN** project gamma was created after BACKUP was taken, and `dmem restore BACKUP` is run
-- **THEN** gamma's store is removed from the live stores and kept in the safety backup, and the report says so
-
-#### Scenario: Backup without a registry
-- **WHEN** BACKUP holds project stores but no registry, and `dmem restore BACKUP` is run
-- **THEN** it exits 1 saying it is not a full backup, and nothing is changed
-
-#### Scenario: Project made during a backup
-- **WHEN** a new project records its first decision after the backup listed the stores but before it copied the registry
-- **THEN** the backup holds that project's store, and a full restore from it brings the decision back
-
-#### Scenario: Backup missing a project store
-- **WHEN** one project store was deleted from BACKUP and `dmem restore BACKUP` is run
-- **THEN** it exits 1 naming the missing file, and every live store is unchanged
+- **WHEN** the copy fails during `dmem restore BACKUP`
+- **THEN** the database is put back from the safety backup, and the command exits 1 naming that backup
 
 ### Requirement: Repository holds nothing personal
 Committed files SHALL NOT contain the contributor's home path, user name, email address or real decision data. A test SHALL fail if they do.

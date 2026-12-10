@@ -152,9 +152,9 @@ def _topic_trace(view: queries.View, args: argparse.Namespace) -> dict[str, Any]
         return render.envelope("trace", view.project, [], first=None)
     first, later = rows[0], rows[1:]
     where = {"project": first["project_name"], "item": queries.card(view, first)}
-    if first["origin"] == render.THIS and view.stores.own is not None:
-        from dmem import project_store  # pylint: disable=import-outside-toplevel
-        where["context"] = project_store.context_name(view.stores.own.conn, first["context_id"])
+    if first["origin"] == render.THIS and view.project is not None:
+        from dmem import ledger  # pylint: disable=import-outside-toplevel
+        where["context"] = ledger.context_name(view.store.conn, view.project["id"], first["context_id"])
     shown_rows = later[:args.budget]
     response = render.envelope("trace", view.project, queries.to_items(view, shown_rows), first=where)
     response["remaining"] = len(later) - len(shown_rows)
@@ -162,18 +162,15 @@ def _topic_trace(view: queries.View, args: argparse.Namespace) -> dict[str, Any]
 
 
 def cmd_export(args: argparse.Namespace) -> None:
-    """Write this project's decisions (or, with --all, every project's) as JSON lines, Markdown or ADR files."""
-    if args.all and not args.output:
-        raise UsageError("--all needs -o FILE")
+    """Write this project's decisions (with --all, also the shared decisions of the referred projects) as JSON
+    lines, Markdown or ADR files."""
     if args.format == "adr" and not args.output:
         raise UsageError("--format adr needs -o FOLDER")
-    if args.all:
-        items = queries.all_cards()
-    else:
-        with queries.reading(shared.folder(args), refer=[]) as view:
-            if view.project is None:
-                raise ToolError("This folder is not a known project. Use --all -o FILE to export everything.")
-            items = queries.own_cards(view)
+    with queries.reading(shared.folder(args), refer=None if args.all else []) as view:
+        if view.project is None:
+            raise ToolError("This folder is not set up for decision-memory (run `dmem init`). To export every "
+                            "project, open the browser: dmem ui.")
+        items = queries.own_cards(view) + (queries.referred_cards(view) if args.all else [])
     if args.format == "adr":
         folder = common.user_path(args.output)
         folder.mkdir(parents=True, exist_ok=True)
@@ -226,7 +223,8 @@ def register(sub: Any) -> None:
         shared.add_refer(sub.choices[name])
     p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files")
     p.add_argument("--format", choices=("jsonl", "md", "adr"), default="jsonl")
-    p.add_argument("--all", action="store_true", help="every project (owner; needs -o)")
+    p.add_argument("--all", action="store_true", help="also the shared decisions of the projects this workspace "
+                                                      "refers to (every project: use `dmem ui`)")
     p.add_argument("-o", "--output", metavar="PATH", help="a file (a folder for adr)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_export)

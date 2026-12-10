@@ -5,143 +5,117 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from dmem import backup, base, common, operations, project_store, projects, queries, schema, search, stores
-from dmem import workspace
+from dmem import backup, base, binding, common, ledger, operations, projects, queries, schema, search, stores
 from dmem.cli import args as shared
 
 
 def cmd_init(args: argparse.Namespace) -> None:
-    """Create the data home (safe to repeat), and this workspace's settings when it has none."""
-    created = operations.init_home()
+    """Create the data home (safe to repeat), then set up this workspace."""
+    created, moved = operations.init_home()
     where = common.hide_home(str(base.home()))
-    print(f"Created {where}." if created else f"Already set up at {where} (nothing changed).")
-    print(init_workspace(shared.folder(args)))
-
-
-def init_workspace(cwd: Path) -> str:
-    """Write the workspace's settings, referring every other sharing project this session can open; one line
-    saying what was done."""
-    identity = projects.resolve(cwd)
-    folder = identity.folder
-    if workspace.settings_path(folder).exists():
-        return f"This workspace's settings are in {workspace.FOLDER}/{workspace.FILE} (nothing changed)."
-    registry_store, commons_store = stores.open_shared()
-    try:
-        own = operations.find_project(registry_store, identity)
-        referred = workspace.proposed(registry_store.conn, own)
-    finally:
-        registry_store.close()
-        commons_store.close()
-    if workspace.write_first(folder, referred) is None:
-        return "This folder holds the data home, so no workspace settings were written."
-    names = ", ".join(sorted(referred)) or "none"
-    return (f"Referred {len(referred)} other project(s) for this workspace: {names}. Edit "
-            f"{workspace.FOLDER}/{workspace.FILE} to change it.")
+    print(f"Created {where}." if created else f"Data home {where} (already set up).")
+    if moved:
+        print(f"Moved {moved} project(s) from the earlier layout into one file; the old files are under "
+              f"{common.hide_home(str(base.backups_dir()))}.")
+    print("\n".join(binding.init(shared.folder(args))))
 
 
 def setup_state(cwd: Path) -> str:
-    """One word for the skills: ok, not-initialized, store-error or no-workspace. Only the registry, the commons
-    and this project's store are opened."""
-    if not base.registry_path().exists():
+    """One word for the skills: ok, not-initialized, store-error or no-workspace."""
+    if not base.db_path().exists():
         return "not-initialized"
-    identity = projects.resolve(cwd)
-    paths = [(base.registry_path(), "registry"), (base.commons_path(), "commons")]
-    for path, kind in paths:
-        if store_damaged(path, kind):
-            return "store-error"
-    registry_store, commons_store = stores.open_shared()
     try:
-        own = operations.find_project(registry_store, identity)
-    finally:
-        registry_store.close()
-        commons_store.close()
-    if own and store_damaged(base.project_store_path(own), "project"):
-        return "store-error"
-    return "ok" if workspace.settings_path(identity.folder).exists() else "no-workspace"
-
-
-def store_damaged(path: Path, kind: str) -> bool:
-    """True when the store at `path` exists and cannot be opened or fails its quick check."""
-    if not path.exists():
-        return False
-    try:
-        store = stores.open_store(path, kind)
+        with stores.opened() as store:
+            if stores.quick_check(store):
+                return "store-error"
+            place, project = operations.project_here(store, cwd)
     except stores.StoreError:
-        return True
-    try:
-        return bool(stores.quick_check(store))
-    finally:
-        store.close()
+        return "store-error"
+    return "ok" if project is not None and place.set_up else "no-workspace"
+
+
+def _location(place: projects.Place) -> str:
+    """The workspace kind as shown by status."""
+    return {"worktree": "git worktree", "bare-worktree": "worktree of a bare repository", "git": "git checkout",
+            "folder": "folder without git"}[place.kind]
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    """Print the setup state, or a short summary of the data."""
+    """Print the setup state, or a short summary of what this workspace sees."""
     if args.setup:
         print(setup_state(shared.folder(args)))
         return 0
     with queries.reading(shared.folder(args)) as view:
-        own = len(project_store.decision_ids(view.stores.own.conn)) if view.stores.own else 0
-        entries = sum(1 for (pid,) in view.stores.commons.conn.execute("SELECT project_id FROM entries")
-                      if pid not in view.hidden)
+        counts = ledger.counts(view.store.conn, view.scope)
+        own = counts.get(view.project_id or "", 0)
+        shared_count = sum(n for pid, n in counts.items() if pid != view.project_id)
         info: dict[str, Any] = {
             "dmem": 1, "kind": "status", "data_home": common.hide_home(str(base.home())),
+            "workspace": {"folder": common.hide_home(view.place.root), "kind": view.place.kind,
+                          "set_up": view.place.set_up},
             "project": {"id": view.project["id"], "name": view.project["name"], "sharing": view.project["sharing"]}
             if view.project else None,
-            "decisions": own, "shared_tech_decisions": entries,
-            "full_text": "fts5" if search.has_fts(view.stores.commons.conn, "commons") else "built-in",
-            "schema": schema.VERSION}
+            "decisions": own, "shared_tech_decisions": shared_count,
+            "full_text": "fts5" if search.has_fts(view.store.conn) else "built-in", "schema": schema.VERSION}
+        kind = _location(view.place)
     if args.format == "json":
         common.emit(common.dump_json(info))
     else:
-        name = info["project"]["name"] if info["project"] else "none here"
-        common.emit(f"data home {info['data_home']}\nproject   {name}\ndecisions {own}\nshared    {entries}\n"
-                    f"search    {info['full_text']}\n")
+        name = info["project"]["name"] if info["project"] else "not set up (run `dmem init`)"
+        common.emit(f"data home {info['data_home']}\nworkspace {info['workspace']['folder']} ({kind})\n"
+                    f"project   {name}\ndecisions {own}\nshared    {shared_count}\nsearch    {info['full_text']}\n")
     return 0
 
 
 def cmd_rebuild(args: argparse.Namespace) -> None:
-    """Rebuild derived tables from events: this project's, or (owner) every project's and the commons."""
+    """Rebuild derived tables from events: this project's, or (--all) the whole file."""
     if args.all:
-        entries = operations.rebuild_all()
-        print(f"Rebuilt every project store and the commons ({entries} shared entries).")
+        count = operations.rebuild_all()
+        print(f"Rebuilt the whole database from {count} events.")
     else:
         count = operations.rebuild_one(shared.folder(args))
-        print(f"Rebuilt this project's store from {count} events.")
+        print(f"Rebuilt this project's decisions from {count} events.")
 
 
 def cmd_backup(args: argparse.Namespace) -> None:
-    """Copy every store into a dated folder under backups/."""
+    """Copy the database into a dated folder under backups/."""
     del args
     done = backup.backup()
-    print(f"Backed up {len(done['files'])} stores to {done['folder']}.")
+    print(f"Backed up the database to {done['folder']}.")
 
 
 def cmd_restore(args: argparse.Namespace) -> None:
-    """Restore from a backup folder (all stores, or one project's)."""
-    done = backup.restore(common.user_path(args.backup), args.project)
-    removed = (f" Removed {len(done['removed'])} project store(s) the backup does not have; they are in the safety "
-               "backup." if done["removed"] else "")
-    print(f"Restored {', '.join(done['restored'])}.{removed} A safety backup is at {done['safety_backup']}; "
-          f"the commons holds {done['commons_entries']} shared entries.")
+    """Restore from a backup folder: the whole database, or (--project) one project this workspace sees."""
+    folder = common.user_path(args.backup)
+    if args.project is None:
+        done = backup.restore(folder)
+        print(f"Restored the whole database. A safety backup is at {done['safety_backup']}.")
+        return
+    with queries.reading(shared.folder(args)) as view:
+        project = queries.visible_project(view, args.project)
+    done = backup.restore_project(folder, project)
+    print(f"Restored project {project['name']} ({done['events']} events). A safety backup is at "
+          f"{done['safety_backup']}.")
 
 
 def register(sub: Any) -> None:
     """Add the admin subcommands."""
-    p = sub.add_parser("init", help="create the data home and this workspace's settings (safe to repeat)")
+    p = sub.add_parser("init", help="create the data home and set up this workspace (safe to repeat)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_init)
-    p = sub.add_parser("status", help="where the data is and how much there is")
+    p = sub.add_parser("status", help="where the data is and what this workspace sees")
     p.add_argument("--setup", action="store_true", help="print one word: ok, not-initialized, store-error or no-workspace")
     shared.add_cwd(p)
     shared.add_format(p)
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("rebuild", help="rebuild derived tables from the stored events")
-    p.add_argument("--all", action="store_true", help="every project store and the commons (owner)")
+    p.add_argument("--all", action="store_true", help="the whole database (maintenance; prints no decisions)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_rebuild)
-    p = sub.add_parser("backup", help="copy every store into a dated folder")
+    p = sub.add_parser("backup", help="copy the database into a dated folder")
     p.set_defaults(fn=cmd_backup)
-    p = sub.add_parser("restore", help="restore stores from a backup folder (a safety backup is taken first)")
+    p = sub.add_parser("restore", help="restore from a backup folder (a safety backup is taken first)")
     p.add_argument("backup", metavar="BACKUP", help="a folder under backups/")
-    p.add_argument("--project", metavar="P", help="restore only this project's store (name or id)")
+    p.add_argument("--project", metavar="P", help="restore only this project (this one or a referred one)")
+    shared.add_cwd(p)
     p.set_defaults(fn=cmd_restore)

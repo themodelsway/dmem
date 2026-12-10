@@ -22,7 +22,7 @@ Turn the decisions already made in a project (in agent transcripts and sessions,
 - **THEN** no window comes from it
 
 ### Requirement: Source ownership
-A conversation SHALL be a source of the project only when the working folder it records is one of the project's folders, or below one with no other git checkout in between. A folder the project was seen in SHALL count only while no other project has been seen there since, because a different repository at an old path has its own history. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
+A conversation SHALL be a source of the project only when the working folder it records is one of the project's folders, or below one with no other git checkout in between. Every folder bound to the project SHALL count, and a folder bound to another project SHALL NOT, because its history is that project's. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
 
 #### Scenario: Same lossy folder name
 - **WHEN** two folders `a-b` and `a_b` exist, the first is a project, and Claude Code's folder for that name holds a transcript and memory of the second
@@ -68,7 +68,7 @@ Window text SHALL have private keys, common API key and token formats, password 
 - **THEN** scan reports 1 file and 3 windows for `claude-transcript`
 
 ### Requirement: Ingest
-`dmem harvest ingest FILE|-` SHALL take an object with `windows` (ids) and `drafts`. In one transaction on the project's store it SHALL skip a draft whose source hash is already recorded in this project or repeated earlier in the batch, record the other drafts all or nothing as `unreviewed`, and mark the windows done. The done state SHALL be kept in the project's own store. A done window SHALL NOT be returned again, also after the project's folder moved.
+`dmem harvest ingest FILE|-` SHALL take an object with `windows` (ids) and `drafts`. In one transaction it SHALL skip a draft whose source hash is already recorded in this project or repeated earlier in the batch, record the other drafts all or nothing as `unreviewed`, and mark the windows done. The done state SHALL be kept per project in the database. A done window SHALL NOT be returned again, also after the project's folder moved.
 
 #### Scenario: Window done
 - **WHEN** a batch of windows is ingested with one draft

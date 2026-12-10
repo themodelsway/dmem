@@ -106,7 +106,7 @@ class SkillRuleTests(unittest.TestCase):
     def test_curate_prunes_only_after_a_dry_run_and_a_yes(self):
         text = skill_text("curate-decisions")
         self.assertLess(text.index("Run the prune without `--apply`"), text.index("Only after a clear yes"))
-        for command in ("dmem project refresh", "dmem topics merge", "dmem confirm", "dmem retract"):
+        for command in ("dmem project link", "dmem topics merge", "dmem confirm", "dmem retract"):
             self.assertIn(command, text)
 
     def test_capture_title_rule_and_topics(self):

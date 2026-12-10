@@ -25,6 +25,7 @@ class EndToEndTests(CliCase):
                          ["remote", "add", "origin", f"git@example.com:acme/{name}.git"]):
                 subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env={**GIT_ENV, "HOME": str(self.home)})
             self.repos[name] = repo
+            self.assertEqual(self.dmem("init", "--cwd", repo)[0], 0)
         for name, repo in self.repos.items():
             refer(repo, *(other for key, other in self.repos.items() if key != name))
         self.ids = self.seed()
@@ -50,7 +51,7 @@ class EndToEndTests(CliCase):
         ids["cl2"] = self.put("gamma", title="SECRETgamma rule", scope="project", topics=["billing"])
         self.json_of("deprecate", ids["ev3"], "--note", "cache retired", "--cwd", self.repos["beta"])
         self.json_of("retract", ids["ev4"], "--cwd", self.repos["beta"])
-        self.assertEqual(self.dmem("project", "set", "gamma", "sharing", "none")[0], 0)
+        self.assertEqual(self.dmem("project", "set", "gamma", "sharing", "none", "--cwd", self.repos["gamma"])[0], 0)
         return ids
 
     def snapshot(self):
@@ -88,14 +89,12 @@ class EndToEndTests(CliCase):
 
         self.assertEqual(self.dmem("backup")[0], 0)
         (backup,) = list(base.backups_dir().iterdir())
-        for path in base.commons_path().parent.glob("store.sqlite*"):
-            path.unlink()
         self.assertEqual(self.dmem("rebuild", "--all")[0], 0)
         self.assertEqual(self.snapshot(), before)
 
         self.json_of("retract", self.ids["gw"], "--cwd", self.repos["alpha"])
         self.assertNotEqual(self.snapshot(), before)
-        code, _, err = self.dmem("restore", backup, "--project", "alpha")
+        code, _, err = self.dmem("restore", backup, "--project", "alpha", "--cwd", self.repos["alpha"])
         self.assertEqual(code, 0, err)
         self.assertEqual(self.snapshot(), before)
 

@@ -2,7 +2,6 @@
 import ast
 import json
 import os
-import re
 import shutil
 import statistics
 import subprocess
@@ -11,7 +10,7 @@ import unittest
 
 from tests.cli.support import CliCase
 from tests.hooks.support import HOOK, IDENTITY, run_hook
-from tests.support import PLUGIN_ROOT, needs_git, refer
+from tests.support import PLUGIN_ROOT, needs_git, refer, worktree
 
 
 class SessionStartTests(CliCase):
@@ -29,6 +28,7 @@ class SessionStartTests(CliCase):
 
     def test_a_folder_inside_the_projects_checkout_finds_it(self):
         repo = needs_git(self, self.home / "work" / "gamma")
+        self.dmem("init", "--cwd", repo)
         self.record(repo)
         inner = repo / "src" / "deep"
         inner.mkdir(parents=True)
@@ -36,20 +36,20 @@ class SessionStartTests(CliCase):
 
 
 class IdentityRuleTests(CliCase):
-    """The hook tells the project by the commands' own rule, and shows nothing when that rule finds none."""
+    """The hook tells the project by the commands' own rule (the workspace folder and its binding, read from the files
+    on disk), and shows nothing when no project is bound there."""
 
-    def brief(self, folder) -> str:
-        return run_hook("session-start", {"cwd": str(folder)}, self.home).stdout
+    def brief(self, folder, **env) -> str:
+        return run_hook("session-start", {"cwd": str(folder)}, self.home, **env).stdout
 
-    def test_a_fork_never_gets_the_upstreams_brief(self):
-        upstream = needs_git(self, self.home / "work" / "up", origin="https://example.invalid/team/up.git")
+    def test_a_clone_elsewhere_is_not_the_project_until_set_up(self):
+        upstream = needs_git(self, self.home / "work" / "up")
+        self.dmem("init", "--cwd", upstream)
         self.record(upstream, title="Upstream private choice", scope="project")
-        fork = self.home / "work" / "fork"
-        subprocess.run(["git", "clone", "-q", str(upstream), str(fork)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(fork), "remote", "set-url", "origin", "https://example.invalid/me/up.git"],
-                       check=True, capture_output=True)
-        self.assertEqual(self.json_of("recall", "--cwd", fork)["items"], [])
-        self.assertEqual(self.brief(fork), "")
+        clone = self.home / "work" / "clone"
+        subprocess.run(["git", "clone", "-q", str(upstream), str(clone)], check=True, capture_output=True)
+        self.assertEqual(self.json_of("recall", "--cwd", clone)["project"], None)
+        self.assertEqual(self.brief(clone), "")
 
     def test_a_nested_repository_never_gets_its_parent_folders_brief(self):
         self.record(self.a, title="Parent folder choice")
@@ -57,26 +57,29 @@ class IdentityRuleTests(CliCase):
         self.assertIn("alpha", self.brief(self.a))
         self.assertEqual(self.brief(nested), "")
 
-    def test_a_subfolder_of_a_plain_folder_is_not_that_project(self):
+    def test_a_subfolder_of_a_set_up_folder_is_that_project(self):
         self.record(self.a)
         inner = self.a / "notes"
         inner.mkdir()
-        self.assertEqual(self.json_of("recall", "--cwd", inner)["project"], None)
-        self.assertEqual(self.brief(inner), "")
+        self.assertEqual(self.json_of("recall", "--cwd", inner)["project"]["name"], "alpha")
+        self.assertIn("alpha", self.brief(inner))
 
-    def test_a_checkout_several_projects_could_claim_shows_nothing(self):
-        upstream = needs_git(self, self.home / "work" / "up", origin="https://example.invalid/team/up.git")
-        self.record(upstream)
-        fork = self.home / "work" / "fork"
-        subprocess.run(["git", "clone", "-q", str(upstream), str(fork)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(fork), "remote", "set-url", "origin", "https://example.invalid/me/up.git"],
-                       check=True, capture_output=True)
-        self.record(fork)
-        bare = self.home / "elsewhere" / "no-origin"
-        subprocess.run(["git", "clone", "-q", str(upstream), str(bare)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(bare), "remote", "remove", "origin"], check=True, capture_output=True)
-        self.assertEqual(self.dmem("recall", "--cwd", bare)[0], 1)
-        self.assertEqual(self.brief(bare), "")
+    def test_a_worktree_gets_its_main_checkouts_brief(self):
+        main = self.home / "work" / "main"
+        wt = worktree(self, main, self.home / "work" / "wt")
+        self.dmem("init", "--cwd", main)
+        self.record(main, title="Main choice")
+        self.assertIn("Main choice", self.brief(wt))
+
+    def test_git_is_never_run(self):
+        repo = needs_git(self, self.home / "work" / "gamma")
+        self.dmem("init", "--cwd", repo)
+        self.record(repo, title="Found without git")
+        broken = self.home / "broken-bin"
+        broken.mkdir()
+        (broken / "git").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (broken / "git").chmod(0o755)
+        self.assertIn("Found without git", self.brief(repo, path=f"{broken}{os.pathsep}/usr/bin:/bin"))
 
     def test_unknown_folder_prints_nothing(self):
         self.record(self.a)
@@ -160,6 +163,7 @@ class RobustnessTests(CliCase):
 
     def test_fast_in_a_git_checkout(self):
         repo = needs_git(self, self.home / "work" / "gamma")
+        self.dmem("init", "--cwd", repo)
         for n in range(30):
             self.record(repo, title=f"Choice {n}", topics=[f"area-{n}"])
         timings = []
@@ -168,22 +172,6 @@ class RobustnessTests(CliCase):
             self.assertIn("area-1", run_hook("user-prompt", {"cwd": str(repo), "prompt": "area 1"}, self.home).stdout)
             timings.append(time.perf_counter() - start)
         self.assertLess(statistics.median(timings), 0.1)
-
-    def test_slow_git_shows_nothing_within_the_declared_timeout(self):
-        repo = needs_git(self, self.home / "work" / "gamma")
-        self.record(repo, title="Hidden while git is slow")
-        stand_in = self.home / "slow-bin"
-        stand_in.mkdir()
-        (stand_in / "git").write_text("#!/bin/sh\nsleep 1\nexec \"$REAL_GIT\" \"$@\"\n", encoding="utf-8")
-        (stand_in / "git").chmod(0o755)
-        real = shutil.which("git")
-        assert real is not None
-        os.environ["REAL_GIT"] = real
-        self.addCleanup(os.environ.pop, "REAL_GIT", None)
-        start = time.perf_counter()
-        result = run_hook("session-start", {"cwd": str(repo)}, self.home, path=f"{stand_in}{os.pathsep}/usr/bin:/bin")
-        self.assertLess(time.perf_counter() - start, 2.5)
-        self.assertEqual((result.returncode, result.stdout), (0, ""))
 
 
 class ScriptRuleTests(unittest.TestCase):
@@ -194,8 +182,8 @@ class ScriptRuleTests(unittest.TestCase):
         ast.parse(IDENTITY.read_text(encoding="utf-8"), feature_version=(3, 9))
 
     def test_imports_only_the_standard_library_and_never_a_store(self):
-        allowed = {"__future__", "json", "os", "re", "subprocess", "sys", "datetime", "pathlib", "typing", "importlib", "time",
-                   "collections", "dataclasses"}
+        allowed = {"__future__", "json", "os", "re", "sys", "datetime", "pathlib", "typing", "importlib", "collections",
+                   "dataclasses"}                          # no subprocess: the hook never runs git
         for script in (HOOK, IDENTITY):
             tree = ast.parse(script.read_text(encoding="utf-8"))
             names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
@@ -217,10 +205,12 @@ class ScriptRuleTests(unittest.TestCase):
             (command,) = [h["command"] for g in groups for h in g["hooks"]]
             self.assertIn('"${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py"', command, event)
 
-    def test_declared_timeouts_fit_every_host_and_leave_room_after_the_git_budget(self):
+    def test_declared_timeouts_fit_every_host(self):
         config = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        budget = float(re.search(r"^GIT_BUDGET = ([\d.]+)", HOOK.read_text(encoding="utf-8"), re.M).group(1))
         for event, groups in config.items():
             for hook in (h for g in groups for h in g["hooks"]):
                 self.assertLessEqual(hook["timeout"], 3, event)   # Codex clamps SessionEnd to 3 seconds
-                self.assertLessEqual(budget + 1, hook["timeout"], event)
+
+
+if __name__ == "__main__":
+    unittest.main()

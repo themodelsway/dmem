@@ -1,4 +1,5 @@
-"""Helpers for the command tests: a fresh data home with two project folders outside git (each its own project)."""
+"""Helpers for the command tests: a fresh data home with two project folders outside git, each set up by `dmem init`
+as its own project."""
 import json
 
 from dmem.cli import main as cli
@@ -14,8 +15,9 @@ class CliCase(HomeCase):
         self.b = self.home / "work" / "beta"
         self.a.mkdir(parents=True)
         self.b.mkdir(parents=True)
-        code, _, err = self.dmem("init", "--cwd", self.a)
-        assert code == 0, err
+        for folder in (self.a, self.b):
+            code, _, err = self.dmem("init", "--cwd", folder)
+            assert code == 0, err
 
     def dmem(self, *argv: object, stdin: str | None = None) -> tuple[int, str, str]:
         """Run `dmem` in-process; (status, stdout, stderr)."""

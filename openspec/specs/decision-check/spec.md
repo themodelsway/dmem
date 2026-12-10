@@ -50,7 +50,7 @@ The score SHALL be `0.45·text + 0.35·topics + 0.2·same_problem`, where:
 - **THEN** stderr says that check needs a title, problem or decision, and the exit status is 1
 
 ### Requirement: Check follows project isolation
-`dmem check` SHALL open only the current project's store, the commons and the registry, and SHALL NOT list another project's `project`-scope decisions or those of a project whose sharing is `none`.
+`dmem check` SHALL see only what the workspace may see (project-isolation), and SHALL NOT list another project's `project`-scope decisions or those of a project whose sharing is `none`.
 
 #### Scenario: Private decision elsewhere
 - **WHEN** project B has a `project`-scope decision on the same problem as a draft in project A

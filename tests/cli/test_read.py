@@ -148,19 +148,19 @@ class TraceTests(CliCase):
 
 
 class ExportTests(CliCase):
-    def test_all_needs_output(self):
-        code, _, err = self.dmem("export", "--all")
-        self.assertEqual(code, 2)
-        self.assertIn("-o", err)
-
-    def test_all_counts_every_project(self):
+    def test_all_adds_only_the_shared_decisions_of_the_referred_projects(self):
         self.record(self.a)
-        self.record(self.b, scope="project")
+        self.record(self.b, scope="project", title="Private beta")
         self.record(self.b, title="Two")
+        gamma = self.home / "work" / "gamma"
+        gamma.mkdir()
+        self.dmem("init", "--cwd", gamma)
+        self.record(gamma, title="Gamma, not referred")
+        refer(self.a, self.b)
         target = self.home / "all.jsonl"
-        self.assertEqual(self.dmem("export", "--all", "--format", "jsonl", "-o", target)[0], 0)
+        self.assertEqual(self.dmem("export", "--all", "--format", "jsonl", "-o", target, "--cwd", self.a)[0], 0)
         rows = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(sorted(r["project"] for r in rows), ["alpha", "beta", "beta"])
+        self.assertEqual(sorted(r["title"] for r in rows), ["Option A for sync", "Two"])
 
     def test_adr_files_link_supersedes(self):
         old = self.record(self.a, title="Old choice", decided_at="2026-01-01")
@@ -219,7 +219,8 @@ class TopicsTests(CliCase):
     def test_unshared_projects_topics_are_not_listed(self):
         self.record(self.a)
         self.record(self.b, topics=["area-b"])
-        self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none")[0], 0)
+        refer(self.a, self.b)
+        self.assertEqual(self.dmem("project", "set", "beta", "sharing", "none", "--cwd", self.b)[0], 0)
         keys = [t["topic"] for t in self.json_of("topics", "--cwd", self.a)["topics"]]
         self.assertNotIn("area-b", keys)
 

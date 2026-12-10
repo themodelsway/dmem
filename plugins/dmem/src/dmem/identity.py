@@ -1,140 +1,112 @@
-"""Which project a working folder belongs to: the one identity rule for every command and for the agent hooks.
+"""Which workspace a folder is in, and what kind it is: the one rule for every command and for the agent hooks.
 
-  strong  git root commits (all, sorted) + normalized origin; clones and worktrees match, forks (different origin) don't
-  weak    the folder path, for folders outside git, repositories without commits, and untrusted shallow clones
+dmem tells a project by its local folder only (project-identity spec). It never runs git and never reads a remote:
+
+  workspace  the nearest folder at or above the current one that holds `.dmem/config.toml`, without going above a
+             git checkout's top folder or the home folder; when none is found, the checkout's top folder, else the
+             folder itself
+  kind       `git` (a `.git` folder, or a submodule's `.git` file), `worktree` (a `.git` file pointing into another
+             checkout's `.git/worktrees/`), `bare-worktree` (a worktree of a bare repository) or `folder` (no git)
+  project    the project bound to the workspace folder in the database; for a worktree without its own binding,
+             the project of its main checkout. A worktree is never a separate project.
 
 This module uses only the standard library, imports nothing from `dmem` and runs on Python 3.9, because the hook
 script loads it by its file path (the hook has no environment of its own). `projects` re-exports it for the package.
-Git is run through an injectable runner so tests can answer for it.
 """
 from __future__ import annotations
 
-import re
-import subprocess
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+import os
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from collections.abc import Mapping
 
-GitRunner = Callable[[Sequence[str], Path], "str | None"]
-
-
-class Ambiguous(Exception):  # noqa: N818  # the name reads as the outcome, like StopIteration
-    """Several known projects share this folder's history and none was seen at the folder."""
-
-    def __init__(self, candidates: list[dict[str, Any]]) -> None:
-        super().__init__("several projects share this history")
-        self.candidates = candidates
-
-
-def run_git(args: Sequence[str], cwd: Path, timeout: float = 10) -> str | None:
-    """The trimmed output of `git <args>` in `cwd`, or None when git is missing or the command fails."""
-    try:
-        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
-                              encoding="utf-8")
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout.strip() if done.returncode == 0 else None
+FOLDER = ".dmem"
+FILE = "config.toml"
+WORKTREES = "/.git/worktrees/"
 
 
 @dataclass
-class Identity:
-    """What a working folder says about its project."""
+class Place:
+    """What a working folder says about its workspace."""
 
-    folder: str
-    name: str
-    strength: str
-    roots: list[str] = field(default_factory=list)
-    remote: str | None = None
-    branch: str | None = None
-    default_branch: str | None = None
+    root: str                       # the workspace folder, as a real path
+    kind: str                       # git, worktree, bare-worktree or folder
+    set_up: bool = False            # the workspace folder holds .dmem/config.toml
+    main: str | None = None      # a worktree's main checkout folder
+    branch: str | None = None    # the checked-out branch, read from HEAD (None when detached or not git)
 
 
-def normalize_remote(url: str | None) -> str | None:
-    """`host/owner/repo` for an origin URL: host lowercased, credentials, port, scheme and `.git` removed, and the
-    ssh form (`git@host:owner/repo`) made equal to the https one."""
-    if not url:
+def _real(path: str | Path) -> str:
+    return os.path.realpath(str(path))
+
+
+def is_workspace(folder: Path, data_home: Path) -> bool:
+    """True when `folder` holds a workspace's settings (and its `.dmem` is not the data home itself)."""
+    marker = folder / FOLDER
+    return (marker / FILE).is_file() and _real(marker) != _real(data_home)
+
+
+def _git_dir(root: Path) -> tuple[str, str | None]:
+    """(kind, the git folder) for a folder holding `.git`: a folder, or a file naming where the git folder is."""
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return "git", str(dot_git)
+    try:
+        text = dot_git.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return "git", None
+    if not text.startswith("gitdir:"):
+        return "git", None
+    target = _real(root / text[len("gitdir:"):].strip()).replace(os.sep, "/")
+    if WORKTREES in target + "/":
+        return "worktree", target
+    if "/worktrees/" in target:
+        return "bare-worktree", target
+    return "git", target                            # a submodule: its own checkout
+
+
+def _branch(git_dir: str | None) -> str | None:
+    """The branch HEAD names (`ref: refs/heads/NAME`), or None."""
+    if git_dir is None:
         return None
-    text = url.strip()
-    scp = re.fullmatch(r"(?:[^@/]+@)?([^:/]+):(?!//)(.+)", text)
-    if scp and "://" not in text:
-        host, path = scp.group(1), scp.group(2)
-    else:
-        found = re.fullmatch(r"[a-zA-Z][\w+.-]*://(?:[^@/]*@)?([^/:]+)(?::\d+)?/(.+)", text)
-        if not found:
-            return text.rstrip("/").removesuffix(".git")
-        host, path = found.group(1), found.group(2)
-    return f"{host.lower()}/{path.strip('/').removesuffix('.git')}"
+    try:
+        head = (Path(git_dir) / "HEAD").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    prefix = "ref: refs/heads/"
+    return head[len(prefix):] if head.startswith(prefix) else None
 
 
-def _default_branch(git: GitRunner, top: Path) -> str | None:
-    """The remote's default branch, else `main` or `master` when the repository has one."""
-    head = git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], top)
-    if head:
-        return head.split("/", 1)[-1]
-    for name in ("main", "master"):
-        if git(["rev-parse", "--verify", "--quiet", f"refs/heads/{name}"], top) is not None:
-            return name
-    return None
+def _place(root: Path, data_home: Path) -> Place:
+    """The Place of a workspace folder."""
+    set_up = is_workspace(root, data_home)
+    if not os.path.lexists(str(root / ".git")):
+        return Place(root=_real(root), kind="folder", set_up=set_up)
+    kind, git_dir = _git_dir(root)
+    main = None
+    if kind == "worktree" and git_dir:
+        main = git_dir[:(git_dir + "/").index(WORKTREES)].replace("/", os.sep) or os.sep
+    return Place(root=_real(root), kind=kind, set_up=set_up, main=main, branch=_branch(git_dir))
 
 
-def resolve(cwd: Path, git: GitRunner = run_git, details: bool = True) -> Identity:
-    """The identity of the project the folder `cwd` belongs to.
-
-    `details` adds the branch and the default branch (used to name a Context); the hooks leave them out.
-    """
-    folder = cwd.resolve()
-    answer = (git(["rev-parse", "--is-shallow-repository", "--show-toplevel"], folder) or "").splitlines()
-    if len(answer) < 2:                                # one call for both, so the hooks stay fast
-        return Identity(folder=str(folder), name=folder.name or str(folder), strength="weak")
-    shallow, top = answer[0] == "true", Path(answer[-1])
-    remote = normalize_remote(git(["config", "--get", "remote.origin.url"], top))
-    roots_text = git(["rev-list", "--max-parents=0", "HEAD"], top)
-    identity = Identity(folder=str(top), name=top.name, strength="strong", remote=remote)
-    if details:
-        branch = git(["rev-parse", "--abbrev-ref", "HEAD"], top)
-        identity.branch = None if branch in (None, "HEAD") else branch
-        identity.default_branch = _default_branch(git, top)
-    if roots_text and not shallow:
-        identity.roots = sorted(set(roots_text.split()))
-    else:
-        identity.strength = "weak"
-    return identity
+def locate(cwd: Path, data_home: Path) -> Place:
+    """The workspace of the folder `cwd`: the nearest folder holding `.dmem/config.toml`, never above a git
+    checkout's top folder nor the home folder; else the checkout's top folder, else `cwd` itself."""
+    start = Path(_real(cwd))
+    home = Path(_real(Path.home()))
+    current = start
+    while True:
+        if is_workspace(current, data_home) or os.path.lexists(str(current / ".git")):
+            return _place(current, data_home)
+        if current in (home, current.parent):
+            return _place(start, data_home)
+        current = current.parent
 
 
-def match(identity: Identity, known: list[dict[str, Any]], path_owner: str | None) -> str | None:
-    """The id of the known project this identity belongs to, or None.
-
-    `known` are registry projects (id, roots, remote, strength); `path_owner` is the project last seen at exactly
-    the identity's folder.
-
-    Raises:
-        Ambiguous: several projects share this history (one side without `origin`) and none was seen here.
-    """
-    if identity.strength == "strong":
-        same_root = [p for p in known if p["strength"] == "strong" and set(p["roots"]) & set(identity.roots)]
-        for project in same_root:
-            if project["remote"] == identity.remote:
-                return str(project["id"])
-        open_remote = [p for p in same_root if not p["remote"] or not identity.remote]
-        return _one_of(open_remote, path_owner)
-    if identity.remote:
-        for project in known:
-            if project["remote"] == identity.remote and project["strength"] == "strong":
-                return str(project["id"])
-    owner = next((p for p in known if p["id"] == path_owner), None)
-    return str(owner["id"]) if owner and owner["strength"] == "weak" else None
-
-
-def _one_of(candidates: list[dict[str, Any]], path_owner: str | None) -> str | None:
-    """The only candidate; with several, the one last seen at this folder.
-
-    Raises:
-        Ambiguous: several candidates and none was seen at this folder.
-    """
-    if len(candidates) <= 1:
-        return str(candidates[0]["id"]) if candidates else None
-    owned = [p for p in candidates if p["id"] == path_owner]
-    if owned:
-        return str(owned[0]["id"])
-    raise Ambiguous(candidates)
+def lookup(place: Place, bound: Mapping[str, str]) -> str | None:
+    """The project id bound to the workspace folder; for a worktree without its own binding, its main checkout's.
+    `bound` maps folders to project ids (the hooks' cache of the database's bindings)."""
+    found = bound.get(place.root)
+    if found is None and place.kind == "worktree" and place.main:
+        found = bound.get(place.main)
+    return found
