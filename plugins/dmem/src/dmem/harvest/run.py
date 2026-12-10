@@ -68,11 +68,12 @@ def pending(cwd: Path) -> Pending:
         if view.project is None:
             raise ToolError(operations.NOT_SET_UP)
         folder, roots = roots_of(view)
+        owner = sources.Owner(view.project["id"], roots, registry.bindings(view.store.conn))
         state = load_state(view.store, view.project_id)
         done, files = set(state["done"]), state["files"]
         found: list[tuple[Source, list[dict[str, Any]]]] = []
         finished: dict[str, list[int]] = {}
-        for source in sources.discover(roots, Path(folder)):
+        for source in sources.discover(owner, Path(folder)):
             key = str(source.path)
             if files.get(key) == stamp(source.path):
                 continue

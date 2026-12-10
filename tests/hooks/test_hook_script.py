@@ -71,6 +71,26 @@ class IdentityRuleTests(CliCase):
         self.record(main, title="Main choice")
         self.assertIn("Main choice", self.brief(wt))
 
+    def test_a_folder_replaced_at_the_same_path_shows_nothing(self):
+        self.record(self.a, title="Private choice of the old folder", scope="project")
+        shutil.rmtree(self.a)
+        self.a.mkdir()
+        self.assertEqual(self.brief(self.a), "")
+        out = self.json_of("recall", "--query", "choice", "--cwd", self.a)
+        self.assertEqual((out["project"], out["items"]), (None, []))
+        self.assertEqual(self.dmem("record", "-", "--cwd", self.a, stdin="{}")[0], 1)
+
+    def test_a_copied_worktree_pointer_gets_nothing(self):
+        main = self.home / "work" / "main"
+        wt = worktree(self, main, self.home / "work" / "wt")
+        self.dmem("init", "--cwd", main)
+        self.record(main, title="Main private choice", scope="project")
+        copy = self.home / "work" / "copy"
+        copy.mkdir()
+        (copy / ".git").write_text((wt / ".git").read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(self.brief(copy), "")
+        self.assertIsNone(self.json_of("recall", "--cwd", copy)["project"])
+
     def test_git_is_never_run(self):
         repo = needs_git(self, self.home / "work" / "gamma")
         self.dmem("init", "--cwd", repo)

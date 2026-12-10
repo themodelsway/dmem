@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from dmem import base, identity, registry
+from dmem import base, identity, projects, registry
 from dmem.base import ToolError
 
 FOLDER: Final[str] = identity.FOLDER
@@ -72,27 +72,29 @@ def real_folder(written: str, workspace: str | Path) -> str:
     return os.path.realpath(Path(workspace) / base.user_path(written))
 
 
-def folder_accessible(folder: str) -> bool:
-    """True when this process can open the folder (a sandbox or privacy denial shows only on a real open, not in
-    `os.access` or `stat`)."""
-    try:
-        os.close(os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)))
-    except OSError:
-        return False
-    return True
+def _reason(conn: sqlite3.Connection, folder: str, own_id: str | None) -> tuple[str | None, str | None]:
+    """(the referred folder's project id, why it is left out on this run or None), by the commands' own rule: the
+    folder's settings must be readable from this session and it must be a workspace bound to a project."""
+    state = identity.settings_state(folder)
+    if state == identity.DENIED:
+        return None, NOT_ACCESSIBLE
+    project_id = projects.project_of(conn, projects.locate(Path(folder))) if state == identity.READABLE else None
+    project = registry.project(conn, project_id) if project_id else None
+    if project is None:
+        return None, "not a dmem workspace bound to a project (run `dmem init` there)"
+    return project_id, ("this project itself" if project_id == own_id
+                        else "it does not share its decisions" if project["sharing"] != "tech" else None)
 
 
-def checked(conn: sqlite3.Connection, workspace: str | Path, own_id: str | None) -> list[Referred]:
-    """Every referred project with the reason it is left out on this run, if any."""
+def checked(conn: sqlite3.Connection, workspace: str | Path, own_id: str | None,
+            names: list[str] | None = None) -> list[Referred]:
+    """The referred projects (all, or only `names`) with the reason each is left out on this run, if any."""
     out = []
     for name, written in entries(workspace).items():
+        if names is not None and name not in names:
+            continue
         folder = real_folder(written, workspace)
-        project_id = registry.by_path(conn, folder)
-        project = registry.project(conn, project_id) if project_id else None
-        reason = ("not a folder bound to a project (run `dmem init` there)" if project is None
-                  else "this project itself" if project_id == own_id
-                  else "it does not share its decisions" if project["sharing"] != "tech"
-                  else NOT_ACCESSIBLE if not folder_accessible(folder) else None)
+        project_id, reason = _reason(conn, folder, own_id)
         out.append(Referred(name, project_id, reason, folder))
     return out
 

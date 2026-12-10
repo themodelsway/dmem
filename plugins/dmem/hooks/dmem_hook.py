@@ -54,13 +54,13 @@ def identity_rule() -> Any:
 
 
 def project_of(cwd: str, index: dict[str, Any], home: Path) -> str | None:
-    """The id of the project bound to the workspace of `cwd` (a worktree falls back to its main checkout's), or
-    None when no project is bound there (then nothing is shown)."""
+    """The id of the project of the workspace of `cwd` by the commands' rule (its settings must be readable; a
+    worktree falls back to its main checkout's), or None (then nothing is shown)."""
     rule = identity_rule()
     folders = index.get("folders")
     if not isinstance(folders, dict):
         return None
-    return rule.lookup(rule.locate(Path(cwd), home), folders)
+    return rule.lookup(rule.locate(Path(cwd), home), folders, home)
 
 
 def session_start(cwd: str, home: Path) -> list[str]:

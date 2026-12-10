@@ -61,8 +61,8 @@ class View:
 def reading(cwd: Path, refer: list[str] | None = None) -> Iterator[View]:
     """A read session for the workspace of `cwd` (nothing is bound or created by a read).
 
-    Other projects are visible only when this workspace refers to them and they pass the checks on this run; with
-    `refer`, only those names (none for `[]`).
+    Other projects are visible only when this workspace is a project, refers to them, and they pass the checks on
+    this run; with `refer`, only those names (none for `[]`, and then the settings are not read at all).
 
     Raises:
         ToolError: a name in `refer` is not referred, or cannot be used on this run.
@@ -70,7 +70,8 @@ def reading(cwd: Path, refer: list[str] | None = None) -> Iterator[View]:
     operations.require_init()
     with stores.opened() as store:
         place, project = operations.project_here(store, cwd)
-        found = workspace.checked(store.conn, place.root, project["id"] if project else None)
+        found = ([] if project is None or refer == []
+                 else workspace.checked(store.conn, place.root, project["id"], refer))
         shown = workspace.visible(found, refer)
         skipped = tuple(r for r in found if r.reason is not None and (refer is None or r.name in refer))
         names = {r.name: r.project_id for r in found if r.project_id}

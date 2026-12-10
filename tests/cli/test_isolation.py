@@ -1,6 +1,7 @@
 """project-isolation spec: no private text crosses projects, and the command line sees only referred projects."""
 import json
 import random
+import shutil
 
 from tests.cli.support import CliCase
 from tests.support import refer
@@ -115,6 +116,23 @@ class ProjectCommandTests(CliCase):
         listed = {i["name"]: i for i in self.json_of("project", "list", "--cwd", self.a)["items"]}
         self.assertEqual(listed["beta"]["current_path"], str(self.b.resolve()))
         self.assertNotIn("beta-copy", json.dumps(listed))
+
+    def test_a_folder_that_is_no_project_gets_no_referrals_from_copied_settings(self):
+        refer(self.a, self.b)
+        self.record(self.b, title="Beta shared choice")
+        stray = self.home / "work" / "stray"
+        (stray / ".dmem").mkdir(parents=True)
+        shutil.copy(self.a / ".dmem" / "config.toml", stray / ".dmem" / "config.toml")
+        self.assertIn("Beta shared choice", json.dumps(self.json_of("recall", "--query", "choice", "--cwd", self.a)))
+        out = self.json_of("recall", "--query", "choice", "--cwd", stray)
+        self.assertEqual((out["project"], out["items"]), (None, []))
+
+    def test_own_only_commands_never_read_the_referrals(self):
+        self.record(self.a, title="Alpha choice")
+        (self.a / ".dmem" / "config.toml").write_text("[referred-projects\nbroken", encoding="utf-8")
+        out = self.json_of("recall", "--query", "choice", "--refer-other-projects", "none", "--cwd", self.a)
+        self.assertEqual([i["title"] for i in out["items"]], ["Alpha choice"])
+        self.assertEqual(self.dmem("recall", "--query", "choice", "--cwd", self.a)[0], 1)
 
     def test_show_lists_folders(self):
         self.record(self.a)

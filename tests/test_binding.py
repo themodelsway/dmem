@@ -6,6 +6,16 @@ from dmem.base import ToolError
 from tests.support import StoreCase, project_id, sample_draft, worktree
 
 
+def yes(name: str, count: int) -> bool:
+    del name, count
+    return True
+
+
+def no(name: str, count: int) -> bool:
+    del name, count
+    return False
+
+
 class InitTests(StoreCase):
     def test_init_twice_changes_nothing(self):
         before = project_id(self.a)
@@ -33,11 +43,24 @@ class InitTests(StoreCase):
                 self.assertEqual((folder / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
         self.assertEqual((hand / ".dmem" / "config.toml").read_text(encoding="utf-8"), "[referred-projects]\n")
 
-    def test_deleted_settings_are_written_again_for_the_same_project(self):
+    def test_deleted_settings_are_written_again_for_the_same_project_and_say_so(self):
         before = project_id(self.a)
+        operations.record(self.a, sample_draft())
         (self.a / ".dmem" / "config.toml").unlink()
-        binding.init(self.a)
+        lines = binding.init(self.a)
+        self.assertIn("already project alpha (1 decisions)", lines[0])
+        self.assertIn("dmem init --new", lines[0])
         self.assertEqual(project_id(self.a), before)
+
+    def test_new_starts_a_new_project_and_the_old_one_keeps_its_decisions(self):
+        before = project_id(self.a)
+        operations.record(self.a, sample_draft())
+        (self.a / ".dmem" / "config.toml").unlink()
+        lines = binding.init(self.a, new=True)
+        self.assertNotEqual(project_id(self.a), before)
+        self.assertTrue(any("keeps its 1 decisions" in line for line in lines))
+        with stores.opened() as store:
+            self.assertEqual(ledger.counts(store.conn, ledger.Scope(own=(before,))), {before: 1})
 
     def test_a_copied_folder_is_a_new_project(self):
         copy = self.home / "work" / "alpha-copy"
@@ -67,6 +90,12 @@ class InitTests(StoreCase):
         binding.init(wt)
         with stores.opened() as store:
             self.assertEqual(registry.by_path(store.conn, str(main.resolve())), project_id(wt))
+        self.assertEqual(project_id(main), project_id(wt))        # the main checkout's settings were written
+
+    def test_new_is_refused_in_a_worktree(self):
+        wt = worktree(self, self.home / "work" / "main", self.home / "work" / "wt")
+        with self.assertRaisesRegex(ToolError, "main checkout"):
+            binding.init(wt, new=True)
 
     def test_a_command_in_a_folder_that_is_not_set_up_changes_nothing(self):
         folder = self.home / "work" / "gamma"
@@ -82,7 +111,7 @@ class LinkTests(StoreCase):
         operations.record(self.a, sample_draft())
         moved = self.home / "work" / "alpha-moved"
         moved.mkdir()
-        done = binding.link(moved, self.a)
+        done = binding.link(moved, self.a, no)
         self.assertEqual(done["project"], "alpha")
         self.assertEqual(project_id(moved), project_id(self.a))
         self.assertTrue((moved / ".dmem" / "config.toml").is_file())
@@ -91,7 +120,7 @@ class LinkTests(StoreCase):
         moved = self.a.parent / "alpha-moved"
         old = self.a.resolve()
         self.a.rename(moved)
-        binding.link(moved, old)
+        binding.link(moved, old, yes)
         with stores.opened() as store:
             self.assertIsNone(registry.by_path(store.conn, str(old)))
         old.mkdir()
@@ -101,15 +130,35 @@ class LinkTests(StoreCase):
     def test_a_folder_that_is_another_project_with_decisions_is_refused(self):
         operations.record(self.b, sample_draft())
         with self.assertRaisesRegex(ToolError, "beta with 1 decision"):
-            binding.link(self.b, self.a)
+            binding.link(self.b, self.a, yes)
         with stores.opened() as store:
             self.assertEqual(ledger.counts(store.conn, ledger.Scope(own=(project_id(self.b),))), {project_id(self.b): 1})
 
     def test_an_unbound_folder_cannot_be_linked_to(self):
         stray = self.home / "work" / "stray"
         stray.mkdir()
-        with self.assertRaisesRegex(ToolError, "not bound"):
-            binding.link(self.a, stray)
+        with self.assertRaisesRegex(ToolError, "not a dmem workspace"):
+            binding.link(self.a, stray, yes)
+
+    def test_a_moved_folder_needs_the_users_confirmation_and_is_never_named_without_it(self):
+        moved = self.a.parent / "alpha-moved"
+        old = self.a.resolve()
+        self.a.rename(moved)
+        (moved / ".dmem" / "config.toml").unlink()
+        with self.assertRaises(ToolError) as caught:
+            binding.link(moved, old, no)
+        self.assertIn("your own terminal", str(caught.exception))
+        self.assertNotIn("alpha", str(caught.exception).replace(str(old), ""))
+        with stores.opened() as store:
+            self.assertIsNotNone(registry.by_path(store.conn, str(old)))
+            self.assertIsNone(registry.by_path(store.conn, str(moved.resolve())))
+
+    def test_a_folder_whose_settings_cannot_be_read_cannot_be_linked_to(self):
+        (self.b / ".dmem" / "config.toml").unlink()
+        gamma = self.home / "work" / "gamma"
+        gamma.mkdir()
+        with self.assertRaisesRegex(ToolError, "not a dmem workspace"):
+            binding.link(gamma, self.b, yes)
 
 
 if __name__ == "__main__":

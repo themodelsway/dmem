@@ -4,18 +4,22 @@
 
   1. already set up (settings found and the folder bound): nothing changes
   2. the kind: a git checkout, a worktree, a worktree of a bare repository, or a folder without git
-  3. a worktree joins its main checkout's project (made and bound first when needed) and starts with the main
-     checkout's referred projects; anything else gets the project already bound at this exact folder, else a new
-     project named after the folder
+  3. a worktree joins its main checkout's project (made and bound first when needed, with the main checkout's
+     settings written) and starts with the main checkout's referred projects; anything else gets the project
+     already bound at this exact folder (named, with its decision count; `--new` starts a new project instead),
+     else a new project named after the folder
   4. the settings (`.dmem/config.toml`, with a `.gitignore`) are written when missing
 
-The binding is kept in the database, keyed by the folder's real path; the settings file never holds a database key.
-A moved or recloned folder is a new path, so it is a new project unless `dmem project link` attaches it; linking a
-moved folder releases its old path when that folder is gone, so a checkout made there later is a new project.
+The binding is kept in the database, keyed by the folder's real path; the settings file never holds a database key,
+and a binding counts only while its settings can be read (`dmem.identity`). A moved or recloned folder is a new
+path, so it is a new project unless `dmem project link` attaches it: to another workspace the session can read, or,
+confirmed by the user in a terminal, to a moved folder whose old path is gone (that path is then released, so a
+checkout made there later is a new project).
 """
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -47,56 +51,85 @@ def _name(conn: Any, project_id: str) -> str:
     return str(project["name"]) if project else project_id
 
 
-def _bind_place(conn: Any, place: Place, lines: list[str]) -> tuple[str, bool]:
+def _count(conn: Any, project_id: str) -> int:
+    return ledger.counts(conn, Scope(own=(project_id,))).get(project_id, 0)
+
+
+def _join_main(conn: Any, place: Place, main: str, own: str | None, lines: list[str]) -> tuple[str, bool]:
+    """Bind a worktree to its main checkout's project (made and bound first when needed)."""
+    main_id = registry.by_path(conn, main)
+    made = main_id is None
+    main_id = main_id or _create(conn, Path(main).name, main)
+    if own != main_id:
+        bind(conn, main_id, place.root)
+    lines.append(f"This is a worktree of {hide_home(main)}: it uses that checkout's project {_name(conn, main_id)}.")
+    return main_id, made
+
+
+def _bind_place(conn: Any, place: Place, lines: list[str], new: bool) -> tuple[str, bool]:
     """Bind the workspace folder per the rules above; (its project id, whether a project was made)."""
     own = registry.by_path(conn, place.root)
-    if place.kind == "worktree" and place.main:
-        main = registry.by_path(conn, place.main)
-        made = main is None
-        main = main or _create(conn, Path(place.main).name, place.main)
-        if own != main:
-            bind(conn, main, place.root)
-        lines.append(f"This is a worktree of {hide_home(place.main)}: it uses that checkout's project "
-                     f"{_name(conn, main)}.")
-        return main, made
+    if place.kind == "worktree":
+        main = projects.main_checkout(conn, place)
+        if main is not None:
+            return _join_main(conn, place, main, own, lines)
+        lines.append("This is a worktree whose main checkout keeps its git folder elsewhere and is not set up, so dmem "
+                     "cannot tell it: it gets its own project. To use the main checkout's project, run `dmem init` "
+                     "there, then `dmem project link MAIN_FOLDER` here.")
     if place.kind == "bare-worktree":
         lines.append("This is a worktree of a bare repository, so dmem cannot tell its main checkout: it gets its own "
                      "project. To share another folder's project, run `dmem project link FOLDER` here.")
-    if own is not None:
-        lines.append(f"This folder is project {_name(conn, own)} (its settings were missing).")
+    if own is not None and not new:
+        lines.append(f"This folder was already project {_name(conn, own)} ({_count(conn, own)} decisions) and its "
+                     "settings were missing, so it uses that project again. If it holds a different project now, "
+                     "run `dmem init --new` here to start a new one.")
         return own, False
     made = _create(conn, Path(place.root).name, place.root)
     lines.append(f"Created project {_name(conn, made)} for {hide_home(place.root)}.")
+    if own is not None:
+        lines.append(f"The earlier project {_name(conn, own)} keeps its {_count(conn, own)} decisions; open the "
+                     "browser to see them: dmem ui.")
     return made, True
 
 
-def init(cwd: Path) -> list[str]:
-    """Set up the workspace of `cwd`: bind it to its project and write its settings; the lines to print."""
+def init(cwd: Path, new: bool = False) -> list[str]:
+    """Set up the workspace of `cwd`: bind it to its project (a new one with `new`) and write its settings; the lines
+    to print.
+
+    Raises:
+        ToolError: `new` in a worktree (a worktree is never a separate project).
+    """
     place = projects.locate(cwd)
+    if new and place.kind == "worktree":
+        raise ToolError("A worktree always uses its main checkout's project, so --new does not apply; nothing was "
+                        "changed.")
     lines: list[str] = []
     with stores.opened() as store:
         bound = projects.project_of(store.conn, place)
-        if place.set_up and bound is not None:
+        if place.set_up and bound is not None and not new:
             workspace.write_first(place.root, {})        # only puts back a missing .gitignore
             return [f"Already set up: this workspace is project {_name(store.conn, bound)} (nothing changed)."]
-        if place.set_up:
+        if place.set_up and bound is None:
             lines.append("This folder has dmem settings but is not bound to a project (a copied or moved folder?); "
                          "setting it up now.")
         with store.transaction(write=True) as conn:
-            project_id, made = _bind_place(conn, place, lines)
+            project_id, made = _bind_place(conn, place, lines, new)
         caches.refresh(store.conn, registry.project(store.conn, project_id))
-    lines.append(_settings(place))
+        main = projects.main_checkout(store.conn, place)
+    if main is not None:
+        workspace.write_first(main, {})                  # the main checkout counts only with its own settings
+    lines.append(_settings(place, main))
     if made:
         lines.append(NEXT_STEPS)
     return lines
 
 
-def _settings(place: Place) -> str:
+def _settings(place: Place, main: str | None) -> str:
     """Write the workspace's settings when missing (a worktree starts with its main checkout's referred projects)."""
     referred: dict[str, str] = {}
-    if place.kind == "worktree" and place.main:
-        referred = {name: hide_home(workspace.real_folder(written, place.main))
-                    for name, written in workspace.entries(place.main).items()}
+    if main is not None:
+        referred = {name: hide_home(workspace.real_folder(written, main))
+                    for name, written in workspace.entries(main).items()}
     existed = workspace.settings_path(place.root).exists()
     written = workspace.write_first(place.root, referred)
     if existed:
@@ -107,29 +140,56 @@ def _settings(place: Place) -> str:
             f"projects under [{workspace.SECTION}] to see their shared tech decisions here.")
 
 
-def link(cwd: Path, folder: Path) -> dict[str, Any]:
-    """Make the workspace of `cwd` use the project bound to `folder` (a moved or recloned folder); when `folder` no
-    longer exists, its binding is released.
+GONE = ("{folder} no longer exists, so dmem cannot check that this folder is the same project. Run this command in "
+        "your own terminal: it asks you to type the project's name. Nothing was changed.")
+
+
+def _target(conn: Any, target: str, confirm: Callable[[str, int], bool]) -> str:
+    """The project of the folder `target`: a workspace this session can read, or (a moved folder) the project still
+    bound at a path that is gone, once `confirm(its name, its decision count)` says yes.
 
     Raises:
-        ToolError: `folder` is not bound to a project, or this workspace is already another project that holds
+        ToolError: `target` is not such a workspace, is not bound, or the move was not confirmed.
+    """
+    if os.path.exists(target):
+        found = projects.project_of(conn, projects.locate(Path(target)))
+        if found is None:
+            raise ToolError(f"{hide_home(target)} is not a dmem workspace this session can read (a readable "
+                            f"{workspace.FOLDER}/{workspace.FILE}, bound to a project); nothing was changed.")
+        return found
+    found = registry.by_path(conn, target)
+    if found is None:
+        raise ToolError(f"{hide_home(target)} is not bound to a project; nothing was changed.")
+    if not confirm(_name(conn, found), _count(conn, found)):
+        raise ToolError(GONE.format(folder=hide_home(target)))
+    return found
+
+
+def link(cwd: Path, folder: Path, confirm: Callable[[str, int], bool]) -> dict[str, Any]:
+    """Make the workspace of `cwd` use the project of `folder`: another workspace of the same project (a second
+    clone), or a moved folder whose old path is gone (`confirm` must say yes; that old path is then released, so a
+    checkout made there later is a new project).
+
+    Raises:
+        ToolError: `folder` is not usable (see `_target`), or this workspace is already another project that holds
             decisions (nothing is changed then).
     """
     place = projects.locate(cwd)
     target = os.path.realpath(folder)
     with stores.opened() as store:
+        project_id = _target(store.conn, target, confirm)    # before the write: confirm may wait for the user
         with store.transaction(write=True) as conn:
-            project_id = projects.project_of(conn, projects.locate(Path(target))) or registry.by_path(conn, target)
-            if project_id is None:
-                raise ToolError(f"{hide_home(target)} is not bound to a project; nothing was changed.")
+            gone = not os.path.exists(target)
+            if gone and registry.by_path(conn, target) != project_id:
+                raise ToolError(f"{hide_home(target)} changed meanwhile; nothing was changed.")
             own = registry.by_path(conn, place.root)
-            held = ledger.counts(conn, Scope(own=(own,))).get(own, 0) if own and own != project_id else 0
+            held = _count(conn, own) if own and own != project_id else 0
             if held:
-                raise ToolError(f"This folder is project {_name(conn, own or "")} with {held} decision(s); nothing was "
+                raise ToolError(f"This folder is project {_name(conn, own or '')} with {held} decision(s); nothing was "
                                 "changed. To move or merge projects, open the browser: dmem ui.")
             if own != project_id:
                 bind(conn, project_id, place.root)
-            if not os.path.exists(target) and registry.by_path(conn, target) == project_id:
+            if gone:
                 events.append(conn, "folder.unbound", project_id, None, {"path": target}, stores.apply)
         project = registry.project(store.conn, project_id) or {"id": project_id, "name": project_id}
         caches.refresh(store.conn, project)

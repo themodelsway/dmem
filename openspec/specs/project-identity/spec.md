@@ -17,8 +17,27 @@ A command SHALL use the current directory, or `--cwd DIR` when given, and find i
 - **WHEN** a command runs inside a git checkout nested in a set-up folder
 - **THEN** the workspace is the nested checkout's top folder, which is not set up
 
+### Requirement: A binding counts only with readable settings
+A workspace SHALL be its bound project only while the running process can open its `.dmem/config.toml` (a real open, so the agent's sandbox decides). The same rule SHALL decide every command, the hooks, the harvest's sources and referred projects. A worktree without its own SHALL use its main checkout's project only while the main checkout's settings can be opened. A bound folder whose settings are missing or cannot be opened SHALL show nothing and change nothing; `dmem init` there restores it (Init works out the situation first).
+
+#### Scenario: Folder replaced at the same path
+- **WHEN** a set-up folder is deleted and a new, empty folder is made at the same path
+- **THEN** `recall` there answers for no project, the session hooks print nothing, and `record` exits 1 naming `dmem init`
+
+#### Scenario: Settings the session cannot open
+- **WHEN** the agent's sandbox denies reading a bound workspace's `.dmem/config.toml`
+- **THEN** commands and hooks there act as in a folder that is not set up
+
 ### Requirement: Local path only, no git calls
-dmem SHALL tell a workspace's kind from the files on disk and SHALL NOT run git or read any remote. A `.git` folder, or a `.git` file pointing into `.git/modules/` (a submodule), is a `git` checkout; a `.git` file pointing into another checkout's `.git/worktrees/` is a `worktree` of that main checkout; a `.git` file pointing into a bare repository's `worktrees/` is a `bare-worktree`; no `.git` is a `folder`. The checked-out branch SHALL be read from `HEAD`.
+dmem SHALL tell a workspace's kind from the files on disk and SHALL NOT run git or read any remote. A `.git` folder, a submodule's `.git` file, or a `.git` file that does not prove a worktree is a `git` checkout. A `.git` file is a linked worktree only when the git folder it names has a `commondir` and a `gitdir` that names this folder's `.git` back: a `worktree` when the shared git folder is not bare, else a `bare-worktree`; no `.git` is a `folder`. A worktree's main checkout is the folder holding its shared git folder when that is named `.git`, else the bound folder whose `.git` file names the shared git folder (a main checkout made with `--separate-git-dir`). The checked-out branch SHALL be read from `HEAD`.
+
+#### Scenario: Copied pointer
+- **WHEN** a folder holds only a copy of a real worktree's `.git` file
+- **THEN** it is not that worktree, and it gets nothing of the main checkout's project
+
+#### Scenario: Main checkout with its git folder elsewhere
+- **WHEN** a worktree is added to a checkout made with `git init --separate-git-dir`, whose folder is set up
+- **THEN** the worktree uses that checkout's project
 
 #### Scenario: Git is never run
 - **WHEN** any command or hook runs in a git checkout while running git would fail
@@ -32,7 +51,7 @@ Which project a workspace is SHALL be kept in the database as a binding from the
 - **THEN** it exits 1, names `dmem init`, and nothing is created
 
 ### Requirement: Init works out the situation first
-`dmem init` SHALL first find whether the workspace is already set up (settings present and the folder bound), then its kind, then bind: a worktree to its main checkout's project (creating and binding the main checkout's project first when needed), a checkout or folder to the project already bound at that exact path, else to a new project named after the folder. A worktree SHALL never be a separate project. Settings found in a folder that is not bound (a copied folder) SHALL be said and set up as new. A worktree of a bare repository gets its own project, and init says how to share another folder's instead.
+`dmem init` SHALL first find whether the workspace is already set up (settings readable and the folder bound), then its kind, then bind: a worktree to its main checkout's project (creating and binding the main checkout's project first when needed, and writing the main checkout's settings when it has none), a checkout or folder to the project already bound at that exact path, else to a new project named after the folder. Reusing a project bound at the path SHALL name it with its decision count and say that `dmem init --new` starts a new project instead (without git, dmem cannot tell a folder whose settings were deleted from a different project at the same path). `--new` SHALL bind the folder to a new project, the earlier project keeping its decisions, and SHALL be refused in a worktree. A worktree SHALL never be a separate project. Settings found in a folder that is not bound (a copied folder) SHALL be said and set up as new. A worktree of a bare repository, or one whose main checkout dmem cannot tell, gets its own project, and init says how to share another folder's instead.
 
 #### Scenario: Run twice
 - **WHEN** `dmem init` runs again in a set-up workspace
@@ -44,14 +63,26 @@ Which project a workspace is SHALL be kept in the database as a binding from the
 
 #### Scenario: Deleted settings
 - **WHEN** a bound folder's `.dmem` is deleted and `dmem init` runs there
-- **THEN** the folder keeps its project and the settings are written again
+- **THEN** the folder keeps its project, init names it with its decision count and mentions `--new`, and the settings are written again
+
+#### Scenario: A different project at an old path
+- **WHEN** `dmem init --new` runs in a folder whose path was bound to another project
+- **THEN** the folder is a new project, and the earlier project keeps its decisions
 
 ### Requirement: Moved and recloned folders
-A moved or recloned folder SHALL be a new path and so a new project, unless `dmem project link OLD_FOLDER`, run in it, attaches it to the project bound at the old folder. When the old folder no longer exists, its binding SHALL be released. Linking SHALL be refused when the workspace is already a project that holds decisions.
+A moved or recloned folder SHALL be a new path and so a new project, unless `dmem project link FOLDER`, run in it, attaches it to another folder's project. When FOLDER exists, it SHALL be a workspace whose settings the running process can open, and its project is used. When FOLDER no longer exists (a moved folder), dmem cannot check it, so the user SHALL confirm in their own terminal by typing the project's name; without a terminal (an agent's shell) the link SHALL be refused without naming the project. A confirmed link SHALL release the old path, so a folder created there later is a new project. Linking SHALL be refused when the workspace is already a project that holds decisions.
 
 #### Scenario: Moved folder
-- **WHEN** a set-up folder is moved and `dmem project link <old path>` runs in the new place
+- **WHEN** a set-up folder is moved and `dmem project link <old path>` runs in the new place, in the user's terminal, and the user types the project's name
 - **THEN** the new place is that project, and a folder created later at the old path is a new project
+
+#### Scenario: Link from an agent's shell
+- **WHEN** an agent runs `dmem project link <a path that is gone>` without a terminal
+- **THEN** it exits 1, names no project, and nothing changes
+
+#### Scenario: Link to a folder the session cannot read
+- **WHEN** `dmem project link FOLDER` names a bound folder whose settings are missing or cannot be opened
+- **THEN** it exits 1 and nothing changes
 
 ### Requirement: Registry holds no decision content
 The `projects` and `folders` tables SHALL hold project ids, names, sharing settings and bound folders only, never decision content.
@@ -75,14 +106,14 @@ The project id SHALL be stored in every event, so that rebuild never looks at a 
 - **THEN** the project and its decisions are rebuilt unchanged
 
 ### Requirement: Sharing setting
-Each project SHALL have `sharing` set to `tech` (the default) or `none`, changed with `dmem project set P sharing tech|none` (for this project or a referred one) and stored as an event (see project-isolation for its effect).
+Each project SHALL have `sharing` set to `tech` (the default) or `none`, changed with `dmem project set P sharing tech|none` (for this workspace's own project only) and stored as an event (see project-isolation for its effect).
 
 #### Scenario: Default sharing
 - **WHEN** a project is created
 - **THEN** its sharing is `tech`, and `dmem project show` reports it
 
 ### Requirement: Project listing respects isolation
-`dmem project list` SHALL list the current project and the referred projects used on this run, name each referred project left out with its reason, and point to the browser for every project. `dmem project show P` SHALL list P's bound folders. The command line SHALL NOT list or name any other project.
+`dmem project list` SHALL list the current project and the referred projects used on this run, name each referred project left out with its reason, and point to the browser for every project. `dmem project show P` SHALL list P's bound folders for the current project, and for a referred project only the folder referred here. The command line SHALL NOT list or name any other project.
 
 #### Scenario: Unreferred project
 - **WHEN** `dmem project show beta` runs in a workspace that does not refer to beta

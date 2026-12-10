@@ -53,9 +53,11 @@ If prune refuses because a decision replaced one that is kept, prune both or nei
 
 ## Moved folders
 
-- A moved or recloned folder is a new path, so it is a new project until it is linked: in the new folder, run
-  `dmem project link <old folder>` to keep using the old folder's project. Other changes to projects (moving or
-  merging them, seeing every project) are in the browser: `dmem ui`.
+- A moved or recloned folder is a new path, so it is a new project until it is linked. When the other folder still
+  exists (another clone), run `dmem project link <other folder>` in the new one. When the old folder is gone (a
+  moved folder), you cannot link it: tell the user to run `dmem project link <old folder>` in their own terminal,
+  which asks them to confirm by typing the project's name. Other changes to projects (moving or merging them,
+  seeing every project) are in the browser: `dmem ui`.
 
 ## Topics
 

@@ -48,7 +48,7 @@ def cmd_ingest(args: argparse.Namespace) -> None:
     raw = common.read_json_arg(args.input)
     result = run.ingest(folder, raw)
     done = len(raw.get("windows", []))
-    with queries.reading(folder) as view:
+    with queries.reading(folder, refer=[]) as view:        # its own new decisions: no referral is needed
         rows = [queries.find(view, d) for d in result["recorded"]]
         response = render.envelope("harvest-ingest", view.project, queries.to_items(view, rows),
                                    repeats=result["repeats"], windows_done=done)

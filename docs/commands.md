@@ -14,11 +14,17 @@ arguments give status 2.
   - a git worktree: it joins its main checkout's project (made first when needed) and starts with the main
     checkout's referred projects. A worktree is never a separate project;
   - a git checkout or a folder without git: the project already bound to this exact folder, else a new project named
-    after the folder.
-  It then writes `.dmem/config.toml` and `.dmem/.gitignore` when missing. Which folder is which project is kept in
-  the database, keyed by the folder's path; the settings file holds no database key. dmem never runs git and never
-  reads a remote: the workspace is the nearest folder holding `.dmem/config.toml`, not above a checkout's top folder
-  (or the home folder), else the checkout's top folder, else the folder itself.
+    after the folder. When it reuses a project because the settings were missing, it names it with its decision
+    count: without git, dmem cannot tell deleted settings from a different project at the same path. If it is a
+    different project now, `dmem init --new` starts a new one (the earlier project keeps its decisions; see them
+    in `dmem ui`).
+  It then writes `.dmem/config.toml` and `.dmem/.gitignore` when missing (and `.gitignore` alone whenever it is
+  missing). Which folder is which project is kept in the database, keyed by the folder's path; the settings file
+  holds no database key. dmem never runs git and never reads a remote: the workspace is the nearest folder holding
+  `.dmem/config.toml`, not above a checkout's top folder (or the home folder), else the checkout's top folder, else
+  the folder itself.
+- A folder is its project only while `.dmem/config.toml` there can be opened by the running session. A folder
+  replaced at the same path, or one the agent's sandbox may not read, shows nothing, in commands and in the hooks.
 - A command in a folder that is not set up changes nothing and says to run `dmem init`.
 - `dmem status` shows the data folder, the workspace and its kind, this project's decision count and the number of
   shared tech decisions visible from the referred projects.
@@ -188,10 +194,12 @@ any time.
 - `dmem project set alpha sharing none` keeps this project's decisions out of other projects entirely, from that
   moment on; `dmem project set alpha sharing tech` shares its technology decisions again. It works on this
   workspace's own project only: a referred project can be read here, never changed.
-- `dmem project link ../old-place` makes this workspace use the project bound to another folder: for a moved or
-  recloned folder (a new path is a new project otherwise). When the old folder is gone, its binding is released, so
-  a checkout made there later is a new project. It is refused when this workspace is already a project with
-  decisions; move or merge projects in the browser.
+- `dmem project link ../other-clone` makes this workspace use the project of another folder (a new path is a new
+  project otherwise). The other folder must be a set-up workspace this session can read. For a moved folder, whose
+  old path is gone, run `dmem project link ~/old/place` in your own terminal: dmem cannot check a folder that is
+  gone, so it asks you to type the project's name, and then releases the old path, so a checkout made there later is
+  a new project. From an agent's shell, which has no terminal, it is refused. It is also refused when this workspace
+  is already a project with decisions; move or merge projects in the browser.
 
 ## Referred projects
 
@@ -205,8 +213,10 @@ infra = "../infra"
 ```
 
 - A folder may start with `~` or be relative to the workspace. The name is a label for `--refer-other-projects`.
-- On every command, a referred project is used only when its folder is bound to that project, the project shares (`sharing tech`), and the folder can be opened from the running session. `dmem` runs inside the
-  agent's sandbox, so a folder the agent may not read is left out. This follows the agent host's folder permissions;
+- On every command, a referred project is used only when this workspace is itself a project, the referred
+  folder's `.dmem/config.toml` can be opened from the running session, that folder is bound to a project, and the
+  project shares (`sharing tech`). `dmem` runs inside the agent's sandbox, so a folder the agent may not read is
+  left out. With `--refer-other-projects none` the file is not read at all. This follows the agent host's folder permissions;
   it does not stop a process that can read the data home directly.
 - `dmem init` writes the file with no referred project (a worktree starts with its main checkout's), so the command
   line never names a project the workspace was not given. It never changes an existing file; edit it to add or

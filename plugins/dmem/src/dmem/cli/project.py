@@ -6,6 +6,7 @@ project is in the browser (`dmem ui`).
 from __future__ import annotations
 
 import argparse
+import sys
 from typing import Any
 
 from dmem import binding, common, ledger, queries, registry, workspace
@@ -68,9 +69,20 @@ def cmd_set(args: argparse.Namespace) -> None:
     print(f"{project['name']}: sharing is now {project['sharing']}.")
 
 
+def confirm_in_terminal(name: str, count: int) -> bool:
+    """Ask the user, in their own terminal, to type the project's name; False without a terminal (an agent's shell
+    has none), and then the project is never named."""
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
+        return False
+    sys.stderr.write(f"The old folder is gone. It was project {name} ({count} decisions). Type its name to attach "
+                     "this folder to it: ")
+    sys.stderr.flush()
+    return sys.stdin.readline().strip() == name
+
+
 def cmd_link(args: argparse.Namespace) -> None:
     """Make this workspace use the project bound to another folder (a moved or recloned folder)."""
-    done = binding.link(shared.folder(args), common.user_path(args.folder))
+    done = binding.link(shared.folder(args), common.user_path(args.folder), confirm_in_terminal)
     _print({"dmem": 1, "kind": "project-link", "items": [done]}, args.format,
            lambda i: f"{i['path']} now uses project {i['project']}.")
 
@@ -96,7 +108,8 @@ def register(sub: Any) -> None:
                                       "the folder referred here)")
     p.add_argument("project", metavar="P", help="a project name or id")
     p.set_defaults(fn=cmd_show)
-    p = verbs.add_parser("link", help="use the project of another folder here (a moved or recloned folder)")
+    p = verbs.add_parser("link", help="use the project of another folder here: another clone this session can read, "
+                                      "or a moved folder whose old path is gone (asks you to confirm in a terminal)")
     p.add_argument("folder", metavar="FOLDER", help="the folder whose project this workspace should use")
     p.set_defaults(fn=cmd_link)
     p = verbs.add_parser("set", help="change this project's sharing: `tech` lets workspaces that refer to it in "

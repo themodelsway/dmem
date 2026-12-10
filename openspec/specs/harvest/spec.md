@@ -22,7 +22,7 @@ Turn the decisions already made in a project (in agent transcripts and sessions,
 - **THEN** no window comes from it
 
 ### Requirement: Source ownership
-A conversation SHALL be a source of the project only when the working folder it records is one of the project's folders, or below one with no other git checkout in between. Every folder bound to the project SHALL count, and a folder bound to another project SHALL NOT, because its history is that project's. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
+A conversation SHALL be a source of the project only when the working folder it records is the project's by the project-identity rule (the nearest workspace whose settings the running process can open, bound to the project), so a nested workspace or checkout is another project. A recorded folder that no longer exists SHALL count only when it is one of the project's bound folders, or below one with no other git checkout in between; a folder bound to another project SHALL NOT count, because its history is that project's. An instruction file, design note or memory file that is a link leading outside its folder SHALL be left out. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
 
 #### Scenario: Same lossy folder name
 - **WHEN** two folders `a-b` and `a_b` exist, the first is a project, and Claude Code's folder for that name holds a transcript and memory of the second
@@ -34,6 +34,14 @@ A conversation SHALL be a source of the project only when the working folder it 
 
 #### Scenario: Nested repository
 - **WHEN** a transcript's working folder is a git checkout inside the project's folder
+- **THEN** no window comes from it
+
+#### Scenario: Nested workspace without git
+- **WHEN** a transcript's working folder is another project's workspace inside the project's folder
+- **THEN** harvest in the outer project returns no window from it, and harvest in the inner one does
+
+#### Scenario: Linked file
+- **WHEN** the project's `AGENTS.md` is a link to a file outside the project
 - **THEN** no window comes from it
 
 ### Requirement: Sources

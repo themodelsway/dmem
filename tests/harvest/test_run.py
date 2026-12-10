@@ -1,5 +1,6 @@
 """harvest spec: scan, windows, ingest and the done state, through the `dmem harvest` commands."""
 import json
+from unittest import mock
 
 from tests.harvest.support import HarvestCase, ask_and_answer, claude_record, write_lines
 from tests.support import git_checkout, needs_git, refer, sample_draft
@@ -96,7 +97,8 @@ class OwnershipTests(HarvestCase):
         self.record(old_place)
         new_place = self.home / "work" / "first-moved"
         old_place.rename(new_place)
-        self.json_of("project", "link", old_place, "--cwd", new_place)
+        with mock.patch("dmem.cli.project.confirm_in_terminal", return_value=True):  # the user confirms
+            self.json_of("project", "link", old_place, "--cwd", new_place)
         self.record(new_place, title="Seen after the move")
         git_checkout(old_place)
         self.dmem("init", "--cwd", old_place)
@@ -104,6 +106,27 @@ class OwnershipTests(HarvestCase):
         self.transcript(old_place, ask_and_answer(old_place.resolve()))
         self.assertEqual(self.windows(new_place)["windows"], [])
         self.assertEqual(len(self.windows(old_place)["windows"]), 1)
+
+    def test_a_nested_workspace_without_git_is_another_project(self):
+        child = self.a / "tools" / "child"
+        (child / ".dmem").mkdir(parents=True)                # set up before it was moved under alpha
+        (child / ".dmem" / "config.toml").write_text("", encoding="utf-8")
+        self.dmem("init", "--cwd", child)
+        self.record(child)
+        self.transcript(child, ask_and_answer(child.resolve()))
+        self.assertEqual(self.windows(self.a)["windows"], [])
+        self.assertEqual(len(self.windows(child)["windows"]), 1)
+
+    def test_a_linked_file_leading_outside_the_project_is_left_out(self):
+        outside = self.home / "elsewhere"
+        outside.mkdir()
+        (outside / "notes.md").write_text("# Rules\n\n## Sync\nUse option A for sync; option B needs a server.\n",
+                                          encoding="utf-8")
+        (self.a / "AGENTS.md").symlink_to(outside / "notes.md")
+        (self.a / "openspec" / "changes" / "c1").mkdir(parents=True)
+        (self.a / "openspec" / "changes" / "c1" / "design.md").symlink_to(outside / "notes.md")
+        self.record(self.a)
+        self.assertEqual(self.windows(self.a)["windows"], [])
 
     def test_a_subfolder_of_the_project_counts(self):
         inner = self.a / "src"
@@ -174,7 +197,8 @@ class ProgressTests(HarvestCase):
         self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=json.dumps({"windows": [found["id"]]}))
         moved = self.a.parent / "alpha-moved"
         self.a.rename(moved)
-        self.json_of("project", "link", self.a, "--cwd", moved)
+        with mock.patch("dmem.cli.project.confirm_in_terminal", return_value=True):  # the user confirms
+            self.json_of("project", "link", self.a, "--cwd", moved)
         self.assertEqual(self.windows(moved)["windows"], [])
 
 

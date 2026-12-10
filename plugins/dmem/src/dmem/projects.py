@@ -10,7 +10,7 @@ from dmem import base, registry
 from dmem import identity as _identity
 from dmem.identity import Place
 
-__all__ = ["DEFAULT_BRANCHES", "Place", "locate", "project_of", "thread_name"]
+__all__ = ["DEFAULT_BRANCHES", "Place", "locate", "main_checkout", "project_of", "thread_name"]
 
 DEFAULT_BRANCHES = ("main", "master")
 
@@ -21,11 +21,14 @@ def locate(cwd: Path) -> Place:
 
 
 def project_of(conn: sqlite3.Connection, place: Place) -> str | None:
-    """The id of the project bound to this workspace (a worktree falls back to its main checkout's), or None."""
-    found = registry.by_path(conn, place.root)
-    if found is None and place.kind == "worktree" and place.main:
-        found = registry.by_path(conn, place.main)
-    return found
+    """The id of the project of this workspace (see `dmem.identity.lookup`: only while its settings can be read; a
+    worktree falls back to its main checkout's), or None."""
+    return _identity.lookup(place, registry.bindings(conn), base.home())
+
+
+def main_checkout(conn: sqlite3.Connection, place: Place) -> str | None:
+    """A worktree's main checkout folder, when dmem can tell it (see `dmem.identity.main_checkout`)."""
+    return _identity.main_checkout(place, registry.bindings(conn))
 
 
 def thread_name(place: Place | None, thread: str | None) -> str:

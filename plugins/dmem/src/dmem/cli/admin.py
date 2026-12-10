@@ -17,7 +17,7 @@ def cmd_init(args: argparse.Namespace) -> None:
     if moved:
         print(f"Moved {moved} project(s) from the earlier layout into one file; the old files are under "
               f"{common.hide_home(str(base.backups_dir()))}.")
-    print("\n".join(binding.init(shared.folder(args))))
+    print("\n".join(binding.init(shared.folder(args), new=args.new)))
 
 
 def setup_state(cwd: Path) -> str:
@@ -101,6 +101,8 @@ def cmd_restore(args: argparse.Namespace) -> None:
 def register(sub: Any) -> None:
     """Add the admin subcommands."""
     p = sub.add_parser("init", help="create the data home and set up this workspace (safe to repeat)")
+    p.add_argument("--new", action="store_true", help="start a new project here, even when this folder's path was "
+                                                       "another project before (it keeps its decisions)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_init)
     p = sub.add_parser("status", help="where the data is and what this workspace sees")

@@ -1,5 +1,6 @@
 """The local-path identity rule (project-identity spec): the workspace folder and its kind, read from the files on
 disk without running git."""
+import os
 import subprocess
 import tempfile
 import unittest
@@ -54,8 +55,37 @@ class LocateTests(HomeCase):
         self.assertEqual(projects.locate(sub).kind, "git")
         bare = self.work / "bare-wt"
         bare.mkdir()
+        git_dir = self.work / "repo.git" / "worktrees" / "bare-wt"
+        git_dir.mkdir(parents=True)
+        (self.work / "repo.git" / "config").write_text("[core]\n\tbare = true\n", encoding="utf-8")
+        (git_dir / "commondir").write_text("../..\n", encoding="utf-8")
+        (git_dir / "gitdir").write_text(f"{bare / '.git'}\n", encoding="utf-8")
         (bare / ".git").write_text("gitdir: ../repo.git/worktrees/bare-wt\n", encoding="utf-8")
         self.assertEqual(projects.locate(bare).kind, "bare-worktree")
+
+    def test_a_copied_worktree_pointer_proves_nothing(self):
+        folder = worktree(self, self.work / "main", self.work / "wt")
+        copy = self.work / "copy"
+        copy.mkdir()
+        (copy / ".git").write_text((folder / ".git").read_text(encoding="utf-8"), encoding="utf-8")
+        place = projects.locate(copy)
+        self.assertEqual((place.kind, place.main), ("git", None))
+        self.assertIsNone(identity.lookup(place, {str(self.work / "main"): "P-MAIN"}, self.home))
+
+    def test_a_worktree_of_a_checkout_with_its_git_folder_elsewhere_finds_it_among_the_bound_folders(self):
+        main = self.work / "main"
+        needs_git(self, self.work / "probe")
+        subprocess.run(["git", "init", "-q", "--separate-git-dir", str(self.work / "outside.git"), str(main)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit",
+                        "-q", "--allow-empty", "-m", "first"], check=True, capture_output=True)
+        wt = self.work / "wt"
+        subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", "-b", "feature-x", str(wt)], check=True,
+                       capture_output=True)
+        place = projects.locate(wt)
+        self.assertEqual((place.kind, place.main), ("worktree", None))
+        self.settings(main)
+        self.assertEqual(identity.lookup(place, {str(main): "P-MAIN"}, self.home), "P-MAIN")
 
     def test_the_data_home_is_never_a_workspace(self):
         with mock.patch.dict("os.environ", {"DMEM_HOME": str(self.work / ".dmem")}):
@@ -68,12 +98,46 @@ class LocateTests(HomeCase):
             projects.locate(repo)
 
 
-class LookupTests(unittest.TestCase):
+class LookupTests(HomeCase):
+    def setUp(self):
+        super().setUp()
+        self.work = Path(tempfile.mkdtemp(prefix="dmem-lookup-")).resolve()
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.work)], check=False)
+        for name in ("main", "wt", "x"):
+            (self.work / name / ".dmem").mkdir(parents=True)
+            (self.work / name / ".dmem" / "config.toml").write_text("", encoding="utf-8")
+
+    def place(self, name: str, **fields) -> identity.Place:
+        return identity.Place(root=str(self.work / name), set_up=identity.is_workspace(self.work / name, self.home),
+                              **fields)
+
     def test_a_worktree_without_its_own_binding_uses_its_main_checkouts(self):
-        place = identity.Place(root="/w/wt", kind="worktree", main="/w/main")
-        self.assertEqual(identity.lookup(place, {"/w/main": "P-MAIN"}), "P-MAIN")
-        self.assertEqual(identity.lookup(place, {"/w/main": "P-MAIN", "/w/wt": "P-WT"}), "P-WT")
-        self.assertIsNone(identity.lookup(identity.Place(root="/w/x", kind="git"), {"/w/main": "P-MAIN"}))
+        main = str(self.work / "main")
+        place = self.place("wt", kind="worktree", main=main)
+        self.assertEqual(identity.lookup(place, {main: "P-MAIN"}, self.home), "P-MAIN")
+        self.assertEqual(identity.lookup(place, {main: "P-MAIN", place.root: "P-WT"}, self.home), "P-WT")
+        self.assertIsNone(identity.lookup(self.place("x", kind="git"), {main: "P-MAIN"}, self.home))
+
+    def test_a_bound_folder_counts_only_while_its_settings_can_be_read(self):
+        place = self.place("x", kind="folder")
+        bound = {place.root: "P-X"}
+        self.assertEqual(identity.lookup(place, bound, self.home), "P-X")
+        (self.work / "x" / ".dmem" / "config.toml").unlink()            # replaced, or settings removed
+        self.assertIsNone(identity.lookup(self.place("x", kind="folder"), bound, self.home))
+
+    @unittest.skipIf(os.name != "posix" or os.geteuid() == 0, "needs Unix file modes and a non-root user")
+    def test_settings_the_session_cannot_open_count_as_denied(self):
+        path = self.work / "x" / ".dmem" / "config.toml"
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o600)
+        self.assertEqual(identity.settings_state(self.work / "x"), identity.DENIED)
+        self.assertIsNone(identity.lookup(self.place("x", kind="folder"), {str(self.work / "x"): "P-X"}, self.home))
+
+    def test_a_worktree_falls_back_only_to_a_main_checkout_with_readable_settings(self):
+        main = str(self.work / "main")
+        (self.work / "main" / ".dmem" / "config.toml").unlink()
+        place = identity.Place(root=str(self.work / "other"), kind="worktree", main=main)
+        self.assertIsNone(identity.lookup(place, {main: "P-MAIN"}, self.home))
 
 
 class ThreadNameTests(unittest.TestCase):
