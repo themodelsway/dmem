@@ -102,11 +102,11 @@ A topic key with a parent, such as `area-a/item-a`, SHALL be shown as the broad 
 - **THEN** both decisions are listed
 
 ### Requirement: Labels
-Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent + user" (an agent proposed, the user approved) or "Agent", and the agent's model when it is known. The record SHALL show "Approved by" as "User", "Not needed" (the user decided), "Not yet: awaiting review" (an unreviewed agent decision) or "No one" (an agent decision kept without approval). An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
+Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent, approved" (an agent proposed, the user approved) or "Agent alone" (an agent decided without approval), and the agent's model when it is known. The record SHALL show "Approved by" as "User", "Not needed" (the user decided), "Not yet: awaiting review" (an unreviewed agent decision) or "No one" (an agent decision kept without approval). An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
 
 #### Scenario: Agent proposal approved
 - **WHEN** a decision has `decided_by: agent/model-a-1.2` and `approved_by: user`
-- **THEN** its record shows decided by the agent with model-a-1.2, approved by User, and it passes the "Agent + user" filter
+- **THEN** its record shows decided by the agent with model-a-1.2, approved by User, and it passes the "Agent, approved" filter
 
 ### Requirement: Concern overview
 A concern is a topic under `concern/`, such as `concern/cost`. The page SHALL offer a table of decision counts by concern and project, counted under the current filters except concern and project. Picking a cell, a row or a column SHALL filter the list. The table and the topic index SHALL be collapsible, and the page SHALL remember that choice in the browser.
@@ -188,11 +188,18 @@ A selected set of unreviewed decisions SHALL be confirmable or retractable in on
 - **WHEN** two unreviewed decisions are selected in "To review" and confirmed
 - **THEN** both are confirmed, as after `dmem confirm`, and "To review" no longer lists them
 
-### Requirement: Delete for good from the page
-A decision SHALL be deletable for good from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names each decision with its project and status, says which are still in effect, and says that a backup will still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
+### Requirement: Empty views say why
+When "To review" or "Clean up" is empty because no decision at all is unreviewed, or none is out of effect, the page SHALL say so with the number of decisions and what would make one appear, rather than suggest clearing filters.
+
+#### Scenario: Everything in effect
+- **WHEN** every decision is accepted and "Clean up" is opened
+- **THEN** the page says that all of them are still in effect and that replaced, deprecated or retracted decisions show up there
+
+### Requirement: Delete permanently from the page
+A decision SHALL be deletable permanently from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names each decision with its project and status, says which are still in effect, and says that a backup will still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
 
 #### Scenario: Delete retracted decisions
-- **WHEN** two retracted decisions of different projects are selected in "Clean up" and deleted for good
+- **WHEN** two retracted decisions of different projects are selected in "Clean up" and deleted permanently
 - **THEN** neither can be found with `dmem show`, one backup folder was added, and the page names it
 
 #### Scenario: Changed meanwhile

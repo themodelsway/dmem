@@ -13,10 +13,10 @@ const STATUS_TEST = { "": s => s === "accepted", ended: s => s !== "accepted", a
 const NEEDS_RETRACTED = new Set(["ended", "retracted", "any"]);   // statuses the default snapshot leaves out
 const VIEWS = [["browse", "Decisions", "Every decision, with filters and an overview"],
   ["review", "To review", "Decisions an agent drew from past conversations: confirm, edit or retract each"],
-  ["cleanup", "Clean up", "Decisions no longer in effect: delete the ones you do not need for good"]];
+  ["cleanup", "Clean up", "Decisions no longer in effect: delete the ones you do not need permanently"]];
 const INTRO = {
   review: "Decisions an agent drew from past conversations. They already count as decisions, so check each one: confirm it if it is right, edit it first if it needs it, or retract it if it is wrong.",
-  cleanup: "Decisions that are no longer in effect: replaced, deprecated or retracted. Pick the ones you do not need and delete them for good. They leave their project and what other projects see; the backup taken first still holds a copy." };
+  cleanup: "Decisions that are no longer in effect: replaced, deprecated or retracted. Pick the ones you do not need and delete them permanently. They leave their project and what other projects see; the backup taken first still holds a copy." };
 const LINK_KINDS = [["supersedes", "Replaces"], ["depends_on", "Builds on"], ["reaffirms", "Confirms"]];
 const LINK_NAMES = { supersedes: "Replaces", superseded_by: "Replaced by", depends_on: "Builds on",
   depended_on_by: "Built on by", reaffirms: "Confirms", reaffirmed_by: "Confirmed by" };
@@ -239,6 +239,9 @@ function emptyText() {
   const filters = [state.q, state.scope, state.by, state.concern, state.project, state.term].some(Boolean)
     || (state.view === "cleanup" && state.before);
   const clear = filters ? ` <button id="reset">Clear the filters</button> to see more.` : "";
+  const n = ROWS.length, all = `${n} decision${n === 1 ? "" : "s"}`;
+  if (state.view === "review" && !ROWS.some(pending)) return `<p class="empty">Nothing to review: ${n === 1 ? "the one decision is" : `all ${all} are`} confirmed. When an agent draws decisions from past conversations (a harvest), they wait here until you confirm or retract them.</p>`;
+  if (state.view === "cleanup" && ROWS.every(r => r.draft.status === "accepted")) return `<p class="empty">Nothing to clean up: ${n === 1 ? "the one decision is" : `all ${all} are`} still in effect. Decisions show up here once they are replaced, deprecated or retracted.</p>`;
   if (state.view === "review") return `<p class="empty">Nothing to review${filters ? " under these filters" : ""}. Decisions drawn from past conversations wait here until you confirm or retract them.${clear}</p>`;
   if (state.view === "cleanup") return `<p class="empty">Nothing to clean up${filters ? " under these filters" : ": every decision is in effect"}.${clear}</p>`;
   return `<p class="empty">No decisions match these filters.${filters ? clear : ""}</p>`; }
@@ -253,7 +256,7 @@ function bulk(rows) {
   const act = state.view === "review"
     ? `<button class="primary" data-bulk="confirm"${picked.length ? "" : " disabled"}>Confirm ${picked.length || ""}</button>
        <button class="danger" data-bulk="retract"${picked.length ? "" : " disabled"}>Retract ${picked.length || ""}…</button>`
-    : `<button class="danger solid" data-bulk="delete"${picked.length ? "" : " disabled"}>Delete ${picked.length || ""} for good…</button>`;
+    : `<button class="danger solid" data-bulk="delete"${picked.length ? "" : " disabled"}>Delete ${picked.length || ""} permanently…</button>`;
   bar.innerHTML = `<label class="all"><input type="checkbox" data-bulk="all"${all ? " checked" : ""}> Select all ${rows.length} shown</label>
     <span class="count">${picked.length} selected</span><span class="acts">${act}</span>`; }
 
@@ -360,7 +363,7 @@ function historySection(d) {
 
 function actions(r) {
   const d = r.draft;
-  const forget = `<button data-act="delete" class="danger" title="Remove it from its project for good; a backup is taken first">Delete for good…</button>`;
+  const forget = `<button data-act="delete" class="danger" title="Remove it from its project permanently; a backup is taken first">Delete permanently…</button>`;
   if (d.status === "retracted") return `<div class="actions">${forget}</div>`;
   if (state.action === "deprecate") return `<form class="editor" data-action="deprecate"><label>Why it no longer applies (optional)
       <input name="note" maxlength="120"></label><div class="buttons"><button type="submit" class="primary">Deprecate</button><button type="button" data-cancel>Cancel</button></div></form>`;
@@ -475,19 +478,19 @@ function askRetract(rows) {
     `<p>Retract is for a decision recorded in error. ${one ? "It is" : "They are"} then hidden from listings and from what agents recall, and kept with ${one ? "its" : "their"} history; a retracted decision cannot be put back into effect. To mark one that applied but no longer does, deprecate it instead.</p>`,
     "Retract", picked => one ? change(picked[0], "retract", {}) : each(picked, "retract")); }
 
-// delete for good: ask first, in a dialog that names what goes and what stays
+// delete permanently: ask first, in a dialog that names what goes and what stays
 function askDelete(rows) {
   const n = rows.length, live = rows.filter(r => r.draft.status === "accepted").length;
-  ask(rows, `Delete ${n === 1 ? "this decision" : `${n} decisions`} for good?`,
+  ask(rows, `Delete ${n === 1 ? "this decision" : `${n} decisions`} permanently?`,
     `${live ? `<p class="warn">${live === n ? (n === 1 ? "It is" : "They are") : `${live} of them are`} still in effect. To stop using a decision without losing it, deprecate or retract it instead.</p>` : ""}
     <p>${n === 1 ? "It leaves" : "They leave"} the project's memory, its history and what other projects see, and cannot be brought back from this page. A backup is taken first and still holds ${n === 1 ? "it" : "them"} until newer backups replace it or you delete it.</p>`,
-    "Delete for good", deleteForGood); }
+    "Delete permanently", deletePermanently); }
 
-async function deleteForGood(rows) {
+async function deletePermanently(rows) {
   const [response, data] = await post("/api/prune", { items: rows.map(r => ({ project_id: r.draft.project_id, id: r.key, version: r.draft.version })) });
   state.picked.clear(); Object.assign(state, { editing: null, action: null, msg: null });
   await load(rows.some(r => r.id === state.sel) ? null : ROWS[state.sel] && ROWS[state.sel].key);
-  if (response.ok) notice("info", `Deleted ${data.pruned.length} decision${data.pruned.length === 1 ? "" : "s"} for good. The backup ${data.backup} still holds ${data.pruned.length === 1 ? "it" : "them"}; delete that folder to remove every copy.`);
+  if (response.ok) notice("info", `Deleted ${data.pruned.length} decision${data.pruned.length === 1 ? "" : "s"} permanently. The backup ${data.backup} still holds ${data.pruned.length === 1 ? "it" : "them"}; delete that folder to remove every copy.`);
   else if (response.status === 409) notice("error", "One of them changed after the page showed it, so nothing was deleted. The list shows the current state; check it and try again.");
   else notice("error", data.error || `Nothing was deleted (status ${response.status}).`); }
 
@@ -525,7 +528,7 @@ async function go(view) {
 function render() {
   nav();
   segs("scope", "scope", [["", "All"], ["tech", "Generic", SCOPE.tech[2]], ["project", "Project-specific", SCOPE.project[2]]]);
-  segs("by", "by", [["", "Anyone"], ["user", "User"], ["approved", "Agent + user"], ["agent", "Agent"]].map(([v, l]) => [v, l, BY[v]]));
+  segs("by", "by", [["", "Anyone"], ["user", "User"], ["approved", "Agent, approved"], ["agent", "Agent alone"]].map(([v, l]) => [v, l, BY[v]]));
   matrix(); index(); const rows = results();
   if ((state.sel === null || !rows.some(r => r.id === state.sel)) && rows.length && !matchMedia("(max-width:1180px)").matches) {
     if (state.sel !== null) Object.assign(state, { editing: null, action: null, msg: null });

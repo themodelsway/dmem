@@ -104,7 +104,7 @@ def _apply(action: Callable[..., Any], project_id: str, decision_id: str, body: 
 
 
 async def prune(request: Request) -> JSONResponse:
-    """`POST /api/prune`: delete decisions for good, each as the page saw it (`{"items": [{project_id, id,
+    """`POST /api/prune`: delete decisions permanently, each as the page saw it (`{"items": [{project_id, id,
     version}]}`); a backup is taken first and named in the answer."""
     try:
         body = await request.json()
@@ -117,7 +117,7 @@ async def prune(request: Request) -> JSONResponse:
 
 
 def _prune(chosen: list[dict[str, str]]) -> JSONResponse:
-    """Run a delete for good and answer with what went and the backup that still holds it, or why it was refused."""
+    """Run a delete permanently and answer with what went and the backup that still holds it, or why it was refused."""
     try:
         result = curation.prune_seen(chosen)
     except operations.Conflict as exc:

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Keep the memory tidy and under the user's control: remove decisions for good when they should not be kept (with a dry run first and a backup), follow projects whose folders moved, and merge near-duplicate topics, always through the same validated, recorded paths as every other change.
+Keep the memory tidy and under the user's control: remove decisions permanently when they should not be kept (with a dry run first and a backup), follow projects whose folders moved, and merge near-duplicate topics, always through the same validated, recorded paths as every other change.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ Keep the memory tidy and under the user's control: remove decisions for good whe
 - **THEN** both are listed, the output says it was a dry run, and both are still in the store
 
 ### Requirement: Prune apply
-With `--apply`, prune SHALL remove only decisions named by id, the ids the user approved from the dry run, each of which SHALL still match every filter given; with no id, or with an id that no longer matches, it SHALL exit 1 and change nothing. It SHALL take a backup, then, in one write transaction on the database (so no other session commits in between, and a failure changes nothing), check the selection again, remove their events and the links to them from the project's event log, append one `store.pruned` event with only the ids and filters, and rebuild the project's decisions. The pruned text SHALL NOT remain in the live database file. The output SHALL name the backup that still holds it. The browser's delete for good (decision-browser) SHALL remove decisions in this same way, for every project chosen in one transaction, so all of the choice goes or none.
+With `--apply`, prune SHALL remove only decisions named by id, the ids the user approved from the dry run, each of which SHALL still match every filter given; with no id, or with an id that no longer matches, it SHALL exit 1 and change nothing. It SHALL take a backup, then, in one write transaction on the database (so no other session commits in between, and a failure changes nothing), check the selection again, remove their events and the links to them from the project's event log, append one `store.pruned` event with only the ids and filters, and rebuild the project's decisions. The pruned text SHALL NOT remain in the live database file. The output SHALL name the backup that still holds it. The browser's delete permanently (decision-browser) SHALL remove decisions in this same way, for every project chosen in one transaction, so all of the choice goes or none.
 
 #### Scenario: Decision retracted after the dry run
 - **WHEN** the dry run of `--status retracted` lists D1, the user approves it, D2 is retracted next, and `dmem prune D1 --status retracted --apply` runs
@@ -28,7 +28,7 @@ With `--apply`, prune SHALL remove only decisions named by id, the ids the user 
 - **WHEN** another session records a decision while a prune runs
 - **THEN** that decision is kept, whether it committed before the prune's transaction began or waited for it
 
-#### Scenario: Pruned for good
+#### Scenario: Pruned permanently
 - **WHEN** a decision whose why contains a phrase is pruned with `--apply`
 - **THEN** `dmem show` cannot find it, the phrase is in no event of the live store, the log ends with a `store.pruned` event, and a rebuild gives the same state
 

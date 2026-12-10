@@ -1,10 +1,10 @@
-"""Keeping the memory tidy (curation spec): prune decisions for good and merge topics.
+"""Keeping the memory tidy (curation spec): prune decisions permanently and merge topics.
 
 Prune is the one operation that removes events. A backup is taken first, and it still holds what was pruned. Then,
 in one write transaction (so no other session can commit in between, and a failure changes nothing), the selection
 is checked again, the pruned decisions' events leave the log (the append-only triggers are lifted and restored
 inside that transaction), a `store.pruned` event is appended and the project's decision rows are rebuilt. `--apply`
-removes only the ids the user approved from the dry run. The browser's delete for good may span projects; it is
+removes only the ids the user approved from the dry run. The browser's delete permanently may span projects; it is
 still one transaction, so it removes all of the choice or nothing.
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def select(conn: sqlite3.Connection, project_id: str, ids_text: list[str],
 
 
 def approved(conn: sqlite3.Connection, project_id: str, ids_text: list[str], filters: dict[str, Any]) -> set[str]:
-    """The ids to remove for good: every id the user approved, each still matching the filters given.
+    """The ids to remove permanently: every id the user approved, each still matching the filters given.
 
     Raises:
         ToolError: no ids were given, or one of them no longer matches (the dry run must be run again).
@@ -116,7 +116,7 @@ def _prune_in(conn: sqlite3.Connection, store: stores.Store, project_id: str, id
 
 
 def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str, Any]) -> tuple[list[str], str]:
-    """Remove the approved decisions of one project for good: a backup, then one locked rewrite.
+    """Remove the approved decisions of one project permanently: a backup, then one locked rewrite.
 
     Returns (the pruned ids, the backup folder shown with `~`, which still holds the pruned content).
 
@@ -133,7 +133,7 @@ def apply_prune(project: dict[str, Any], ids_text: list[str], filters: dict[str,
 
 
 def prune_seen(chosen: list[dict[str, str]]) -> dict[str, Any]:
-    """The owner page's delete for good: the decisions `chosen` ({project_id, id, version} each, from any projects),
+    """The owner page's delete permanently: the decisions `chosen` ({project_id, id, version} each, from any projects),
     each as it was seen. One backup is taken first; then every project's decisions go in one transaction, so either
     all of them are deleted or none is.
 
@@ -144,7 +144,7 @@ def prune_seen(chosen: list[dict[str, str]]) -> dict[str, Any]:
         operations.Conflict: a decision changed since it was seen.
     """
     if not chosen:
-        raise ToolError("Choose the decisions to delete for good.")
+        raise ToolError("Choose the decisions to delete permanently.")
     by_project: dict[str, dict[str, str]] = {}
     for item in chosen:
         by_project.setdefault(item["project_id"], {})[item["id"]] = item["version"]
@@ -174,7 +174,7 @@ def _clear_leftovers(store: stores.Store) -> None:
 
 
 def prune(cwd: Path, ids_text: list[str], filters: dict[str, Any], apply: bool) -> dict[str, Any]:
-    """List (and with `apply`, remove for good) decisions of the project of `cwd`.
+    """List (and with `apply`, remove permanently) decisions of the project of `cwd`.
 
     Raises:
         ToolError: nothing named, an unknown id, a prune that would bring a kept decision back into effect, or

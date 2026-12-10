@@ -54,7 +54,7 @@ project folder is set up once with `dmem init`; commands in a folder that is not
      ```
 4. **Look at them.** `uv run --project <this folder> dmem ui` opens every project's decisions in your browser:
    **Decisions** to browse and correct them, **To review** for harvested ones, and **Clean up** to delete what you no
-   longer need for good. Agents find them the same way, through the recall-decisions skill.
+   longer need permanently. Agents find them the same way, through the recall-decisions skill.
 
 The skills run the command as `uv run --project <this folder> dmem ...` from your project folder, so no install step
 is needed yet. It needs [uv](https://docs.astral.sh/uv/), which installs the pinned Python (see `.python-version`)

@@ -35,7 +35,7 @@ class PageTests(StoreCase):
 
     def test_labels_the_spec_names(self):
         script = (server.STATIC / "app.js").read_text(encoding="utf-8")
-        for label in ('"Generic"', '"Project-specific"', '"User"', '"Agent + user"', '"Agent"', '"Not needed"'):
+        for label in ('"Generic"', '"Project-specific"', '"User"', '"Agent, approved"', '"Agent alone"', '"Not needed"'):
             self.assertIn(label, script)
         self.assertNotRegex(script, r'"(You|Agent \+ you|Shareable)"')
 
@@ -46,7 +46,7 @@ class PageTests(StoreCase):
 
     def test_views_and_their_actions_are_named(self):
         script = (server.STATIC / "app.js").read_text(encoding="utf-8")
-        for label in ('"Decisions"', '"To review"', '"Clean up"', '"In effect"', '"No longer in effect"', "Delete for good",
+        for label in ('"Decisions"', '"To review"', '"Clean up"', '"In effect"', '"No longer in effect"', "Delete permanently",
                       '"No one"', "Confirm"):
             self.assertIn(label, script)
 

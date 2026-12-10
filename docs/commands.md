@@ -89,9 +89,9 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   - **To review**: decisions an agent drew from past conversations and nobody has checked yet. Confirm, edit or
     retract each one, or select several and confirm or retract them together.
   - **Clean up**: decisions no longer in effect, optionally only those decided before a date. Select the ones you do
-    not need and delete them for good. The page asks first, then removes them exactly as `dmem prune ID… --apply`
+    not need and delete them permanently. The page asks first, then removes them exactly as `dmem prune ID… --apply`
     does, after one backup, which it names; that backup still holds them until newer backups replace it or you
-    delete it. Any decision can also be deleted for good from its own record.
+    delete it. Any decision can also be deleted permanently from its own record.
 
   Each change is stored exactly as the matching command would store it, and a change to a decision that changed
   elsewhere after the page showed it is refused.
@@ -164,7 +164,7 @@ any time.
 
 ## Pruning and tidying
 
-- `dmem prune --status retracted` lists the decisions that would be removed for good (also by id, `--before DATE`,
+- `dmem prune --status retracted` lists the decisions that would be removed permanently (also by id, `--before DATE`,
   `--topic T` and `--unreviewed-only`, combined); nothing changes without `--apply`. `--apply` removes only the
   decisions named by id (those approved from the dry run), each still matching any filter given: `dmem prune D-4HXA
   D-9Q2M --status retracted --apply`. If one no longer matches, nothing changes. A backup is taken first; then, in one

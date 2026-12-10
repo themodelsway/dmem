@@ -6,7 +6,7 @@ description: Tidy this project's decision memory when the user asks to clean up,
 # Curate decisions
 
 Every change here is done only after the user agrees. Retract is the normal way to drop a wrong decision; prune
-removes for good and is for content the user does not want kept at all.
+removes permanently and is for content the user does not want kept at all.
 
 <!-- shared:preflight -->
 ## Running dmem
@@ -43,7 +43,7 @@ were recorded in error.
    `dmem prune --before 2025-01`, `dmem prune --topic area-a`, `dmem prune --unreviewed-only` or `dmem prune D-4HXA`.
    It changes nothing and lists what would go.
 2. Show the user the list and ask, in plain words:
-   > These 4 decisions would be deleted for good, not just hidden. Delete them?
+   > These 4 decisions would be deleted permanently, not just hidden. Delete them?
 3. Only after a clear yes, run prune with the ids of exactly the decisions the user approved, the same filters, and
    `--apply`: `dmem prune D-4HXA D-9Q2M --status retracted --apply`. It removes only those ids. If it says an id
    no longer matches, run the dry run again and ask again. Tell the user that a backup taken just before still

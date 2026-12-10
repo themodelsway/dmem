@@ -22,7 +22,7 @@ To start using it (load the plugin, then get decisions in as you work, from past
 - On the command line (what agents run), a workspace sees its own project, plus the technology decisions of the
   projects its `.dmem/config.toml` (never committed) refers to, without branch names, sources or people, and only
   while the session can open that project's folder. A project can turn sharing off.
-- The browser (`dmem ui`) is yours: it shows every project, to review, correct and delete for good.
+- The browser (`dmem ui`) is yours: it shows every project, to review, correct and delete permanently.
 - Every change is kept as an append-only event, so decisions are superseded or retracted, never silently rewritten.
 
 ## Development
