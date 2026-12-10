@@ -40,7 +40,7 @@ class PruneTests(CliCase):
         self.json_of("recall", "--cwd", self.b)
         out = self.json_of("prune", gone["short"], "--apply", "--cwd", self.a)
         self.assertTrue(out["applied"])
-        self.assertIn("still holds them", out["note"])
+        self.assertIn("holds a copy", out["note"])
         self.assertEqual(self.dmem("show", gone["id"], "--cwd", self.a)[0], 1)
         logged = self.project_events(self.a)
         self.assertNotIn(PHRASE, "".join(d for _, d in logged))

@@ -69,11 +69,15 @@ The server SHALL stop by itself after a period without requests: 30 minutes by d
 - **THEN** it stops, says it stopped after one idle minute, and exits 0
 
 ### Requirement: Every project
-The page SHALL show every decision of every known project, with its project name, for the owner of the data home. The status filter SHALL offer "In effect" (accepted, the default), "No longer in effect" (superseded, deprecated or retracted), each status alone, and "All". Retracted decisions SHALL be hidden unless the status filter asks for them.
+The page SHALL show every decision of every known project, with its project name, for the owner of the data home. Projects SHALL be told apart by id: two projects with the same name stay separate in filters, groups and link choices, and their labels differ. The status filter SHALL offer "In effect" (accepted, the default), "No longer in effect" (superseded, deprecated or retracted), each status alone, and "All". Retracted decisions SHALL be hidden unless the status filter asks for them.
 
 #### Scenario: Two projects
 - **WHEN** projects alpha and beta each have decisions and `dmem ui` is run
 - **THEN** the list holds the decisions of both, each tagged with its project
+
+#### Scenario: Two projects with one name
+- **WHEN** two projects are both named `service`
+- **THEN** each has its own column, filter and group, labelled with its name and the end of its id, and linking offers only decisions of the record's own project
 
 #### Scenario: Retracted hidden
 - **WHEN** a decision is retracted
@@ -84,7 +88,11 @@ The page SHALL show every decision of every known project, with its project name
 - **THEN** the default status "In effect" no longer lists it, and "No longer in effect" does
 
 ### Requirement: Filters
-The page SHALL filter the list by search text, scope, who decided, concern, project, topic and status, combined so that a decision must pass all of them. Every tag shown on a decision SHALL apply its own filter when picked, and remove it when picked again. The page SHALL show how many decisions pass.
+The page SHALL filter the list by search text, scope, who decided, concern, project, topic and status, combined so that a decision must pass all of them. Every tag shown on a decision SHALL apply its own filter when picked, and remove it when picked again. The page SHALL show how many decisions pass. A decision the filters hide SHALL NOT stay open in the record pane, with its actions.
+
+#### Scenario: Filter hides the open decision
+- **WHEN** a decision is open and a filter is changed so that no decision passes
+- **THEN** the record pane no longer shows it or its actions
 
 #### Scenario: Tag as filter
 - **WHEN** the concern tag Cost is picked on any decision
@@ -196,11 +204,11 @@ When "To review" or "Clean up" is empty because no decision at all is unreviewed
 - **THEN** the page says that all of them are still in effect and that replaced, deprecated or retracted decisions show up there
 
 ### Requirement: Delete permanently from the page
-A decision SHALL be deletable permanently from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names each decision with its project and status, says which are still in effect, and says that a backup will still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
+A decision SHALL be deletable permanently from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names every chosen decision with its project and status (in a list that scrolls), says which are still in effect, and says that the backup taken first, and any older backup or export, may still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
 
 #### Scenario: Delete retracted decisions
 - **WHEN** two retracted decisions of different projects are selected in "Clean up" and deleted permanently
-- **THEN** neither can be found with `dmem show`, one backup folder was added, and the page names it
+- **THEN** neither can be found with `dmem show`, one backup folder was added, and the page names it as holding a copy (not as the only one)
 
 #### Scenario: Changed meanwhile
 - **WHEN** a decision is chosen for deletion on the page and edited with `dmem edit` before the deletion is confirmed

@@ -182,6 +182,15 @@ class DeleteForGoodTests(ApiCase):
         self.assertEqual([i["id"] for i in self.owner_items("any")], [kept["id"]])
         self.assertEqual(self.dmem("show", mine["id"], "--cwd", self.a)[0], 1)
 
+    def test_a_deleted_title_leaves_every_brief_at_once(self):
+        from dmem import caches  # pylint: disable=import-outside-toplevel
+        mine = self.owner_item(self.record(self.a, title="Alpha choice to delete")["id"])
+        theirs = self.owner_item(self.record(self.b, title="Beta choice to delete")["id"])
+        self.assertEqual(self.delete(mine, theirs).status_code, 200)
+        for item in (mine, theirs):
+            brief = caches.brief_path(item["project_id"]).read_text(encoding="utf-8")
+            self.assertNotIn("to delete", brief)
+
     def test_a_decision_changed_since_it_was_seen_deletes_nothing(self):
         item = self.owner_item(self.record(self.a)["id"])
         other = self.owner_item(self.record(self.a, title="Second")["id"])

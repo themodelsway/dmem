@@ -77,6 +77,7 @@ def init(cwd: Path) -> list[str]:
     with stores.opened() as store:
         bound = projects.project_of(store.conn, place)
         if place.set_up and bound is not None:
+            workspace.write_first(place.root, {})        # only puts back a missing .gitignore
             return [f"Already set up: this workspace is project {_name(store.conn, bound)} (nothing changed)."]
         if place.set_up:
             lines.append("This folder has dmem settings but is not bound to a project (a copied or moved folder?); "
@@ -96,9 +97,11 @@ def _settings(place: Place) -> str:
     if place.kind == "worktree" and place.main:
         referred = {name: hide_home(workspace.real_folder(written, place.main))
                     for name, written in workspace.entries(place.main).items()}
-    if workspace.settings_path(place.root).exists():
+    existed = workspace.settings_path(place.root).exists()
+    written = workspace.write_first(place.root, referred)
+    if existed:
         return f"Its settings are in {workspace.FOLDER}/{workspace.FILE} (nothing changed there)."
-    if workspace.write_first(place.root, referred) is None:
+    if written is None:
         return "This folder holds the data home, so no workspace settings were written."
     return (f"Wrote {workspace.FOLDER}/{workspace.FILE} (referring {len(referred)} other project(s)). Add other "
             f"projects under [{workspace.SECTION}] to see their shared tech decisions here.")

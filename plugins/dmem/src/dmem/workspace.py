@@ -39,6 +39,7 @@ class Referred:
     name: str
     project_id: str | None
     reason: str | None = None          # why it is left out on this run; None when it is used
+    folder: str = ""                   # the referred folder, as a real path
 
 
 def settings_path(folder: str | Path) -> Path:
@@ -92,7 +93,7 @@ def checked(conn: sqlite3.Connection, workspace: str | Path, own_id: str | None)
                   else "this project itself" if project_id == own_id
                   else "it does not share its decisions" if project["sharing"] != "tech"
                   else NOT_ACCESSIBLE if not folder_accessible(folder) else None)
-        out.append(Referred(name, project_id, reason))
+        out.append(Referred(name, project_id, reason, folder))
     return out
 
 
@@ -118,12 +119,17 @@ def visible(found: list[Referred], names: list[str] | None) -> frozenset[str]:
 def write_first(workspace: str | Path, referred: dict[str, str]) -> Path | None:
     """Write the workspace's settings with `referred` (as written in another workspace's settings, or none), and a
     `.gitignore` that ignores the folder; None (nothing written) when the settings exist already or the folder
-    would be the data home itself."""
+    would be the data home itself. The `.gitignore` is written whenever it is missing, so settings copied or
+    written by hand are never committed."""
     folder = Path(workspace) / FOLDER
-    if settings_path(workspace).exists() or os.path.realpath(folder) == os.path.realpath(base.home()):
+    if os.path.realpath(folder) == os.path.realpath(base.home()):
         return None
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / ".gitignore").write_text("*\n", encoding="utf-8")
+    ignore = folder / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+    if settings_path(workspace).exists():
+        return None
     lines = [f"{json.dumps(name)} = {json.dumps(path)}" for name, path in sorted(referred.items())]
     text = HEADER + f"\n[{SECTION}]\n" + "".join(line + "\n" for line in lines)
     temporary = folder / f".{FILE}.{os.getpid()}.tmp"

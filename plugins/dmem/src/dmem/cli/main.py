@@ -18,7 +18,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from dmem import common
+from dmem import base, common
 from dmem.cli import admin, curate, harvest, project, read, ui, write
 
 
@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `dmem` with the given arguments; return the exit status (0 ok, 1 problem, 2 bad arguments)."""
     args = build_parser().parse_args(argv)
+    base.private_files()
     return common.run(args.fn, args)
 
 

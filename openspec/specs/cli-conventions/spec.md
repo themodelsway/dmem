@@ -61,11 +61,15 @@ Importing any `dmem` module SHALL NOT read or write files, open databases or sta
 - **THEN** the folder is still empty afterwards
 
 ### Requirement: Data home
-User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as one database file `dmem.sqlite`, `cache/`, `harvest/`, `backups/` and `config.json`. The only file written elsewhere is a workspace's own settings, `.dmem/config.toml` and `.dmem/.gitignore` in the workspace folder. Nothing SHALL be written inside the plugin folder.
+User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as one database file `dmem.sqlite`, `cache/`, `harvest/`, `backups/` and `config.json`. The only file written elsewhere is a workspace's own settings, `.dmem/config.toml` and `.dmem/.gitignore` in the workspace folder. Nothing SHALL be written inside the plugin folder. On Unix, every folder and file `dmem` and its hooks create SHALL be readable by the user only (folders 0700, files 0600), and `dmem init` SHALL set the data home and the database files to those modes when they are wider; on Windows, the user profile's own permissions apply.
 
 #### Scenario: Overridden home
 - **WHEN** `DMEM_HOME=/tmp/x dmem init` is run
 - **THEN** the database and config are created under `/tmp/x`, and nothing is created under `~/.dmem`
+
+#### Scenario: Private under a permissive umask
+- **WHEN** `dmem init` runs with umask 022, or in a data home that is 0755 from an earlier version
+- **THEN** the data home is 0700 and `dmem.sqlite`, the caches and the backups are readable by the user only
 
 ### Requirement: Idempotent init
 `dmem init` SHALL create the data home, the database and a default `config.json` when missing, then set up the current workspace (project-identity, Init works out the situation first). Running `init` again SHALL change nothing and keep all data. When it finds data of the earlier layout (a registry, a commons and one store per project) and no database, it SHALL move every project, its folder, decisions and harvest progress into the database once, and keep the old files in a backup folder.
@@ -97,10 +101,10 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 - **THEN** the backup completes, and the copy passes SQLite's integrity check
 
 ### Requirement: Restore
-`dmem restore BACKUP` SHALL check BACKUP's database (readable, a dmem database, not from a newer version), take a safety backup, and replace the whole database with BACKUP's. If the copy fails, it SHALL put the safety backup back and exit 1. `dmem restore BACKUP --project P` SHALL accept only the current project or a referred one, and SHALL replace only P's decision events and harvest progress with BACKUP's, in one transaction, then rebuild P's decisions; other projects and every folder binding stay as they are.
+`dmem restore BACKUP` SHALL check BACKUP's database (readable, a dmem database, not from a newer version), take a safety backup, and replace the whole database with BACKUP's. If the copy fails, it SHALL put the safety backup back and exit 1. `dmem restore BACKUP --project P` SHALL accept only the current project (a referred project is refused, pointing to its own folder and the browser), and SHALL replace only P's decision events and harvest progress with BACKUP's, in one transaction, then rebuild P's decisions; other projects and every folder binding stay as they are.
 
 #### Scenario: Restore one project
-- **WHEN** `dmem restore backups/2026-12-01T0900 --project alpha` is run in alpha's workspace
+- **WHEN** `dmem restore ~/.dmem/backups/20261201T090000Z --project alpha` is run in alpha's workspace
 - **THEN** a safety backup is taken first, alpha's decisions are as they were in the backup, and other projects and folder bindings are unchanged
 
 #### Scenario: Unknown or damaged backup

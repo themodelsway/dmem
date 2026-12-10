@@ -52,11 +52,15 @@ The hook script SHALL exit 0 in every case, SHALL NOT open the database, SHALL N
 - **THEN** the brief is printed as usual
 
 ### Requirement: Caches follow every session
-`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the database that session has open, and SHALL write each file under a temporary name and then rename it. The index SHALL carry the database's last event number, and a refresh SHALL NOT replace an index made from a newer state. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches. The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own decisions.
+`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the database that session has open, and SHALL write each file under a temporary name and then rename it. The index SHALL carry the database's last event number, and a refresh SHALL NOT replace an index made from a newer state. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches, and a prune, from the command line or the browser, SHALL refresh the brief of every project it removed decisions from. The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own decisions.
 
 #### Scenario: Record updates the brief
 - **WHEN** a decision is recorded in a project
 - **THEN** that project's brief cache counts it and lists it first
+
+#### Scenario: Deleted from the browser
+- **WHEN** a decision is deleted permanently on the page and a session starts in its project right after
+- **THEN** the brief does not mention it
 
 #### Scenario: Private decisions stay out of other briefs
 - **WHEN** project B records a `project`-scope decision under `area-c`

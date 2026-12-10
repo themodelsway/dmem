@@ -57,9 +57,10 @@ const decider = d => d.decided_by === "user" ? "User"
 const approval = d => d.decided_by === "user" ? "Not needed" : d.approved_by ? "User"
   : d.review === "unreviewed" ? "Not yet: awaiting review" : "No one";
 const $ = id => document.getElementById(id);
+const pname = id => PNAME.get(id) || id;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-let ROWS = [], BYKEY = new Map(), PROJECTS = [], CONCERN_ROWS = CONCERNS;
+let ROWS = [], BYKEY = new Map(), PROJECTS = [], PNAME = new Map(), CONCERN_ROWS = CONCERNS;
 let loadedAny = false;
 const state = { q: "", scope: "", by: "", concern: "", project: "", term: "", status: "", tab: "tech", tq: "", group: "none",
   sort: "new", sel: null, editing: null, action: null, msg: null, view: "browse", before: "", picked: new Set(),
@@ -73,10 +74,14 @@ async function load(keepKey) {
   const data = await response.json();
   if (!response.ok) { $("results").innerHTML = `<p class="empty">${esc(data.error || "The decisions could not be loaded.")}</p>`; return; }
   loadedAny = any;
-  ROWS = data.items.map((item, i) => ({ id: i, key: item.id, project: item.project || "", draft: item }));
+  // a project is keyed by its id; two projects with one name are told apart by the end of their ids
+  ROWS = data.items.map((item, i) => ({ id: i, key: item.id, project: item.project_id || "", draft: item }));
   BYKEY = new Map(ROWS.map(r => [r.key, r]));
-  PROJECTS = [...new Set(ROWS.map(r => r.project))].sort((a, b) =>
-    ROWS.filter(r => r.project === b).length - ROWS.filter(r => r.project === a).length || a.localeCompare(b));
+  const names = new Map(ROWS.map(r => [r.project, r.draft.project || r.project]));
+  const twice = new Set([...names.values()].filter((n, i, all) => all.indexOf(n) !== i));
+  PNAME = new Map([...names].map(([id, n]) => [id, twice.has(n) ? `${n} (${id.slice(-4)})` : n]));
+  PROJECTS = [...names.keys()].sort((a, b) =>
+    ROWS.filter(r => r.project === b).length - ROWS.filter(r => r.project === a).length || pname(a).localeCompare(pname(b)));
   const extra = [...new Set(ROWS.flatMap(concernsOf))].filter(c => !KNOWN_CONCERNS.has(c)).sort();
   CONCERN_ROWS = [...CONCERNS, ...extra.map(c => [c, nice(c)])];
   reindex();
@@ -97,7 +102,7 @@ const words = () => state.q.toLowerCase().split(/\s+/).filter(w => w.length > 1)
 function hl(text) { let s = esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
   for (const w of words()) s = s.replace(new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")(?![^<]*>)", "gi"), "<mark>$1</mark>");
   return s; }
-const haystack = r => [r.project, r.draft.title, r.draft.problem, r.draft.decision, r.draft.why, r.draft.context,
+const haystack = r => [pname(r.project), r.draft.title, r.draft.problem, r.draft.decision, r.draft.why, r.draft.context,
   r.draft.consequences, ...(r.draft.rejected || []), ...r.draft.topics.map(t => topicLabel(t) + " " + t)].join(" ").toLowerCase();
 const termMatch = (r, term) => !term || r.draft.topics.some(t => t === term || t.startsWith(term + "/"));
 const statusMatch = r => (STATUS_TEST[state.status] || (s => s === state.status))(r.draft.status);
@@ -129,12 +134,12 @@ function matrix() {
   const count = (c, p) => pool.filter(r => (!c || concernsOf(r).includes(c)) && (!p || r.project === p)).length;
   const shownRows = pool.length ? CONCERN_ROWS.filter(([c]) => count(c, "") || state.concern === c) : CONCERN_ROWS;
   const max = Math.max(1, ...shownRows.flatMap(([c]) => PROJECTS.map(p => count(c, p))));
-  let h = `<colgroup><col class="label">${PROJECTS.map(() => "<col>").join("")}<col class="sum"></colgroup><thead><tr><th></th>${PROJECTS.map(p => `<th class="${state.project === p ? "on" : ""}"><button data-p="${esc(p)}">${esc(p).replace(/-/g, "-<wbr>")}</button></th>`).join("")}<th>All</th></tr></thead><tbody>`;
+  let h = `<colgroup><col class="label">${PROJECTS.map(() => "<col>").join("")}<col class="sum"></colgroup><thead><tr><th></th>${PROJECTS.map(p => `<th class="${state.project === p ? "on" : ""}"><button data-p="${esc(p)}">${esc(pname(p)).replace(/-/g, "-<wbr>")}</button></th>`).join("")}<th>All</th></tr></thead><tbody>`;
   for (const [c, label] of shownRows) {
     h += `<tr class="${ck(c)}"><th class="${state.concern === c ? "on" : ""}"><button data-c="${esc(c)}"><i class="swatch"></i>${esc(label)}</button></th>`;
     for (const p of PROJECTS) { const n = count(c, p), v = n / max;
       h += `<td><button class="cell${n ? "" : " zero"}${v > .62 ? " dark" : ""}" data-cv="${v.toFixed(3)}" data-c="${esc(c)}" data-p="${esc(p)}"
-        aria-pressed="${state.concern === c && state.project === p}" ${n ? "" : "disabled"} aria-label="${esc(label)} in ${esc(p)}: ${n}">${n || "·"}</button></td>`; }
+        aria-pressed="${state.concern === c && state.project === p}" ${n ? "" : "disabled"} aria-label="${esc(label)} in ${esc(pname(p))}: ${n}">${n || "·"}</button></td>`; }
     h += `<td class="total">${count(c, "")}</td></tr>`; }
   h += `<tr><th>All decisions</th>${PROJECTS.map(p => `<td class="total">${count("", p)}</td>`).join("")}<td class="total">${pool.length}</td></tr></tbody>`;
   $("matrix").innerHTML = h;
@@ -184,7 +189,7 @@ function tags(r) { const d = r.draft;
   const t = plainTopics(r).filter(x => !concernsOf(r).includes(x)).map(topicTag);   // a plain "cost" topic repeats the Cost concern
   const [label, cls, tip] = SCOPE[d.scope] || SCOPE.project;
   const s = `<button class="tag ${cls}" data-f="scope" data-v="${esc(d.scope)}" title="${tip}" aria-pressed="${state.scope === d.scope}">${label}</button>`;
-  const p = r.project ? `<button class="tag proj" data-f="project" data-v="${esc(r.project)}" aria-pressed="${state.project === r.project}">${esc(r.project)}</button>` : "";
+  const p = r.project ? `<button class="tag proj" data-f="project" data-v="${esc(r.project)}" aria-pressed="${state.project === r.project}">${esc(pname(r.project))}</button>` : "";
   const st = d.status !== "accepted" ? `<span class="tag state">${esc(d.status)}</span>` : "";
   const rv = pending(r) ? `<span class="tag state pending" title="Drawn from a past conversation and not yet checked">Unreviewed</span>` : "";
   return p + st + rv + c.join("") + t.join("") + s; }
@@ -202,7 +207,7 @@ function row(r) { const d = r.draft;
 function chipsHtml() {
   const chips = [];
   if (state.concern) chips.push(["concern", cname(state.concern)]);
-  if (state.project) chips.push(["project", state.project]);
+  if (state.project) chips.push(["project", pname(state.project)]);
   if (state.term) chips.push(["term", topicLabel(state.term)]);
   if (state.scope) chips.push(["scope", SCOPE[state.scope][0]]);
   if (state.by) chips.push(["by", "Decided by: " + BY[state.by].toLowerCase()]);
@@ -213,7 +218,7 @@ function chipsHtml() {
       <button class="clear" id="clear">Clear all</button>` : ""; }
 
 function grouped(rows) {
-  if (state.group === "project") return PROJECTS.map(p => [p, "", rows.filter(r => r.project === p)]);
+  if (state.group === "project") return PROJECTS.map(p => [pname(p), "", rows.filter(r => r.project === p)]);
   if (state.group === "concern") return CONCERN_ROWS.map(([c, l]) => [l, c, rows.filter(r => concernsOf(r).includes(c))]);
   if (state.group !== "tech") return [["", "", rows]];
   const m = new Map();
@@ -310,16 +315,16 @@ function graph(r) {
       <rect width="${pillW}" height="26" rx="13"/><text x="${pillW / 2}" y="17.5" text-anchor="middle">${esc(l)}</text></g>`; });
   shown.forEach((x, j) => { const same = x.o.project === r.project;
     n += `<g class="g-node g-dec ${same ? "same" : "other"}" data-id="${x.o.id}" transform="translate(${xd},${yD(j)})">
-      <title>${esc(x.o.draft.title)} (${esc(x.o.project)})</title><circle r="5.5"/>
+      <title>${esc(x.o.draft.title)} (${esc(pname(x.o.project))})</title><circle r="5.5"/>
       <text x="13" y="-2">${esc(cut(x.o.draft.title, 42))}</text>
-      <text class="sub" x="13" y="13">${esc(x.o.project)}${same ? "" : ", other project"}</text></g>`; });
+      <text class="sub" x="13" y="13">${esc(pname(x.o.project))}${same ? "" : ", other project"}</text></g>`; });
   n += `<g class="g-node g-self" transform="translate(${xs},${ySelf})"><circle cx="6" r="7"/>
       <text x="20" y="-3">This decision</text><text class="sub" x="20" y="13">${esc(cut(r.draft.title, 22))}</text></g>`;
   return `<p class="hint">Linked through the topics it shares. Pick a topic to filter the list, or a decision to open it.</p>
     <svg viewBox="0 -6 ${W} ${H}" role="img" aria-label="Decisions related to ${esc(r.draft.title)}">${e}${n}</svg>
     <div class="legend"><span><i class="same"></i>Same project</span><span><i></i>Other project</span><span><i class="text"></i>Similar wording</span></div>
     <ul class="rel-list">${shown.map(x => `<li><button class="g-dec" data-id="${x.o.id}">${esc(x.o.draft.title)}</button>
-      <span>${esc(x.o.project)}, shares ${x.via.map(label).map(esc).join(" and ")}</span></li>`).join("")}</ul>`; }
+      <span>${esc(pname(x.o.project))}, shares ${x.via.map(label).map(esc).join(" and ")}</span></li>`).join("")}</ul>`; }
 
 // ---------------------------------------------------------------- the open record
 const editBtn = field => state.editing ? ""
@@ -372,7 +377,7 @@ function actions(r) {
       .sort((a, b) => a.draft.title.localeCompare(b.draft.title));
     return `<form class="editor" data-action="link"><label>This decision
       <select name="kind">${LINK_KINDS.map(([k, l]) => `<option value="${k}">${l.toLowerCase()}</option>`).join("")}</select></label>
-      <label>Decision of ${esc(r.project)} <select name="other">${others.map(o => `<option value="${esc(o.key)}">${esc(o.draft.title)}</option>`).join("")}</select></label>
+      <label>Decision of ${esc(pname(r.project))} <select name="other">${others.map(o => `<option value="${esc(o.key)}">${esc(o.draft.title)}</option>`).join("")}</select></label>
       <div class="buttons"><button type="submit" class="primary"${others.length ? "" : " disabled"}>Link</button><button type="button" data-cancel>Cancel</button></div></form>`; }
   const review = pending(r) ? `<button data-act="confirm" class="primary" title="Mark it as checked and right">Confirm</button>` : "";
   return `<div class="actions">${review}${d.status === "accepted" ? `<button data-act="deprecate">Deprecate…</button>` : ""}
@@ -389,7 +394,7 @@ function record() { const box = $("record");
     ${field(d, "title", `<h1>${hl(d.title)} ${editBtn("title")}</h1>`)}
     <dl class="meta"><dt>Status</dt><dd>${esc(d.status[0].toUpperCase() + d.status.slice(1))}${pending(r) ? ", unreviewed" : ""}</dd><dt>Date</dt><dd>${esc(d.decided_at)}</dd>
       <dt>Decided by</dt><dd>${esc(decider(d))}</dd><dt>Approved by</dt><dd>${esc(approval(d))}</dd>
-      <dt>Project</dt><dd>${esc(r.project)}</dd><dt>ID</dt><dd><code title="Use it with dmem commands in this project">${esc(d.short || d.id)}</code></dd></dl>
+      <dt>Project</dt><dd>${esc(pname(r.project))}</dd><dt>ID</dt><dd><code title="Use it with dmem commands in this project">${esc(d.short || d.id)}</code></dd></dl>
     ${d.note ? `<p class="note">${esc(d.note)}</p>` : ""}
     <section class="sect"><h4>Context ${editBtn("problem")}${editBtn("context")}</h4>${field(d, "problem", para(d.problem, "q"))}${field(d, "context", para(d.context))}</section>
     <section class="sect"><h4>Decision ${editBtn("decision")}${editBtn("why")}</h4>${field(d, "decision", para(d.decision))}${field(d, "why", para(d.why, "why"))}</section>
@@ -460,8 +465,7 @@ function ask(rows, title, paragraphs, go, run) {
   asked = { rows, run };
   const n = rows.length;
   $("del").innerHTML = `<h2 id="del-title">${esc(title)}</h2>
-    <ul class="del-list">${rows.slice(0, 8).map(r => `<li><b>${esc(r.draft.title)}</b> <span>${esc(r.project)}, ${esc(r.draft.status)}</span></li>`).join("")}
-      ${n > 8 ? `<li class="muted">and ${n - 8} more</li>` : ""}</ul>${paragraphs}
+    <ul class="del-list">${rows.map(r => `<li><b>${esc(r.draft.title)}</b> <span>${esc(pname(r.project))}, ${esc(r.draft.status)}</span></li>`).join("")}</ul>${paragraphs}
     <div class="buttons"><button type="button" data-dlg="keep" autofocus>Keep ${n === 1 ? "it" : "them"}</button>
       <button type="button" class="danger solid" data-dlg="go">${esc(go)}</button></div>`;
   $("del").showModal(); }
@@ -483,14 +487,14 @@ function askDelete(rows) {
   const n = rows.length, live = rows.filter(r => r.draft.status === "accepted").length;
   ask(rows, `Delete ${n === 1 ? "this decision" : `${n} decisions`} permanently?`,
     `${live ? `<p class="warn">${live === n ? (n === 1 ? "It is" : "They are") : `${live} of them are`} still in effect. To stop using a decision without losing it, deprecate or retract it instead.</p>` : ""}
-    <p>${n === 1 ? "It leaves" : "They leave"} the project's memory, its history and what other projects see, and cannot be brought back from this page. A backup is taken first and still holds ${n === 1 ? "it" : "them"} until newer backups replace it or you delete it.</p>`,
+    <p>${n === 1 ? "It leaves" : "They leave"} the project's memory, its history and what other projects see, and cannot be brought back from this page. A backup is taken first and holds ${n === 1 ? "a copy" : "copies"}; older backups and files you exported may hold ${n === 1 ? "it" : "them"} too.</p>`,
     "Delete permanently", deletePermanently); }
 
 async function deletePermanently(rows) {
   const [response, data] = await post("/api/prune", { items: rows.map(r => ({ project_id: r.draft.project_id, id: r.key, version: r.draft.version })) });
   state.picked.clear(); Object.assign(state, { editing: null, action: null, msg: null });
   await load(rows.some(r => r.id === state.sel) ? null : ROWS[state.sel] && ROWS[state.sel].key);
-  if (response.ok) notice("info", `Deleted ${data.pruned.length} decision${data.pruned.length === 1 ? "" : "s"} permanently. The backup ${data.backup} still holds ${data.pruned.length === 1 ? "it" : "them"}; delete that folder to remove every copy.`);
+  if (response.ok) notice("info", `Deleted ${data.pruned.length} decision${data.pruned.length === 1 ? "" : "s"} permanently. ${data.pruned.length === 1 ? "It is" : "They are"} gone from the live memory. The backup ${data.backup} holds a copy, and older backups or exports may too.`);
   else if (response.status === 409) notice("error", "One of them changed after the page showed it, so nothing was deleted. The list shows the current state; check it and try again.");
   else notice("error", data.error || `Nothing was deleted (status ${response.status}).`); }
 
@@ -530,9 +534,9 @@ function render() {
   segs("scope", "scope", [["", "All"], ["tech", "Generic", SCOPE.tech[2]], ["project", "Project-specific", SCOPE.project[2]]]);
   segs("by", "by", [["", "Anyone"], ["user", "User"], ["approved", "Agent, approved"], ["agent", "Agent alone"]].map(([v, l]) => [v, l, BY[v]]));
   matrix(); index(); const rows = results();
-  if ((state.sel === null || !rows.some(r => r.id === state.sel)) && rows.length && !matchMedia("(max-width:1180px)").matches) {
-    if (state.sel !== null) Object.assign(state, { editing: null, action: null, msg: null });
-    state.sel = rows[0].id; }
+  if (state.sel !== null && !rows.some(r => r.id === state.sel))   // a decision the filters hide is not shown
+    Object.assign(state, { sel: null, editing: null, action: null, msg: null });
+  if (state.sel === null && rows.length && !matchMedia("(max-width:1180px)").matches) state.sel = rows[0].id;
   record(); }
 
 document.addEventListener("click", e => {

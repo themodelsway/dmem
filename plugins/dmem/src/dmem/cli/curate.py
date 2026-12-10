@@ -14,8 +14,8 @@ def cmd_prune(args: argparse.Namespace) -> None:
     filters = {"before": args.before, "topic": args.topic, "status": args.status, "unreviewed_only": args.unreviewed_only}
     result = curation.prune(shared.folder(args), args.ids, filters, args.apply)
     if result["applied"]:
-        note = (f"Pruned {len(result['items'])} decisions permanently. The backup {result['backup']} still holds them; "
-                "delete that folder to remove them completely.")
+        note = (f"Pruned {len(result['items'])} decisions permanently from the live memory. The backup "
+                f"{result['backup']} holds a copy, and older backups or exports may too.")
     else:
         note = (f"Dry run: {len(result['items'])} decisions would be pruned. To remove them permanently, run prune again "
                 "with their ids and --apply.")

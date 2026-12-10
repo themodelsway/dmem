@@ -49,14 +49,18 @@ This follows the agent host's folder permissions; it is not an enforcement bound
 - **THEN** only the current project's decisions are shown
 
 ### Requirement: First workspace settings
-`dmem init` SHALL write `.dmem/config.toml` and `.dmem/.gitignore` when the workspace has no settings. The settings SHALL refer to no other project, except that a worktree's start with its main checkout's referred projects. It SHALL never change existing settings, and SHALL write none when the folder's `.dmem` is the data home itself.
+`dmem init` SHALL write `.dmem/config.toml` and `.dmem/.gitignore` when the workspace has no settings, and `init` and `project link` SHALL write `.dmem/.gitignore` whenever it is missing, so settings copied or written by hand are never committed. The settings SHALL refer to no other project, except that a worktree's start with its main checkout's referred projects. It SHALL never change existing settings, and SHALL write none when the folder's `.dmem` is the data home itself.
 
 #### Scenario: New workspace
 - **WHEN** `dmem init` runs in a new folder while other projects exist
 - **THEN** its settings refer to none of them, and its output names none of them
 
 ### Requirement: The command line stays within the settings
-No command-line path SHALL query, list or name a project other than the workspace's own and its referred ones: `export --all` adds only the referred projects' shared decisions, `project list`, `project show`, `project set` and `restore --project` accept only those projects, and a refusal SHALL point to the browser (`dmem ui`). Only whole-file maintenance (`backup`, a full `restore`, `rebuild --all`), which prints no decision content, and the browser span every project.
+No command-line path SHALL query, list or name a project other than the workspace's own and its referred ones: `export --all` adds only the referred projects' shared decisions, `project list` and `project show` accept only those projects (for a referred project, `project show` names only the folder referred here, never its other folders), `project set` and `restore --project` accept only the workspace's own project (a referral grants reading its shared decisions, never changing it), and a refusal SHALL point to the browser (`dmem ui`). Only whole-file maintenance (`backup`, a full `restore`, `rebuild --all`), which prints no decision content, and the browser span every project.
+
+#### Scenario: A referred project is read, never changed
+- **WHEN** `dmem project set B sharing none` or `dmem restore BACKUP --project B` runs in A, which refers to B
+- **THEN** it exits 1, B is unchanged, and the message points to B's own folder and the browser
 
 #### Scenario: Export with --all
 - **WHEN** `dmem export --all` runs in A, which refers to B, while C also exists

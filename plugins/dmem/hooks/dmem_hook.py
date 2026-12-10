@@ -140,6 +140,8 @@ def run(event: str, payload: dict[str, Any], home: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     """Read the hook input, print what is useful, and always return 0."""
+    if os.name == "posix":
+        os.umask(0o077)                              # the queue file is the user's only, like the data home
     try:
         payload = json.loads(sys.stdin.read() or "{}")
         lines = run(argv[1] if len(argv) > 1 else "", payload if isinstance(payload, dict) else {}, data_home())

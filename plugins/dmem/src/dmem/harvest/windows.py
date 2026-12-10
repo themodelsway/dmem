@@ -108,7 +108,7 @@ def _user_text(source: Source, said: str, turn: Turn) -> dict[str, Any] | None:
         signal = "approval"
     else:
         return None
-    before = f"Agent: {tail(said, BEFORE_CHARS)}\n" if said else ""
+    before = f"Agent: {tail(redact(said), BEFORE_CHARS)}\n" if said else ""  # redacted whole: a cut can drop a label
     return window(source, signal, turn.anchor, f"{before}User: {turn.text}", turn.at, "exact")
 
 

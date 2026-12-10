@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
@@ -36,23 +37,23 @@ def refresh(conn: sqlite3.Connection, project: dict[str, Any] | None) -> None:
     """Rewrite the index (unless a newer snapshot is already there) and, for a command's own project, its brief.
     Never raises."""
     try:
-        fresh = index(conn)
+        fresh = _snapshot(conn, index)
         if fresh["seq"] >= _seq_on_disk():
             _write(cache_dir() / "index.json", fresh)
         if project is not None:
-            _write(brief_path(project["id"]), _snapshot(conn, project))
+            _write(brief_path(project["id"]), _snapshot(conn, lambda c: brief(c, project)))
     except (OSError, sqlite3.Error, ValueError):
         pass                                      # the caches are a convenience; the command goes on
 
 
-def _snapshot(conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
-    """The brief read in one read transaction, so a decision committed meanwhile by another session is either
-    wholly in it or wholly out (joins the caller's transaction when there is one)."""
+def _snapshot(conn: sqlite3.Connection, read: Callable[[sqlite3.Connection], dict[str, Any]]) -> dict[str, Any]:
+    """`read(conn)` in one read transaction, so a change committed meanwhile by another session is either wholly in
+    it or wholly out (joins the caller's transaction when there is one)."""
     if conn.in_transaction:
-        return brief(conn, project)
+        return read(conn)
     conn.execute("BEGIN")
     try:
-        return brief(conn, project)
+        return read(conn)
     finally:
         conn.execute("COMMIT")
 

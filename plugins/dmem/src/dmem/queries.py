@@ -34,6 +34,7 @@ class View:
     referred: tuple[str, ...] = ()                 # referred projects whose shared decisions this view shows
     skipped: tuple[workspace.Referred, ...] = ()   # referred projects left out on this run, with the reason
     names: dict[str, str] | None = None            # {referred name in the settings: project id}
+    paths: dict[str, str] | None = None            # {usable referred project id: its referred folder}
 
     @property
     def project_id(self) -> str | None:
@@ -73,7 +74,8 @@ def reading(cwd: Path, refer: list[str] | None = None) -> Iterator[View]:
         shown = workspace.visible(found, refer)
         skipped = tuple(r for r in found if r.reason is not None and (refer is None or r.name in refer))
         names = {r.name: r.project_id for r in found if r.project_id}
-        yield View(store, place, project, tuple(sorted(shown)), skipped, names)
+        paths = {r.project_id: r.folder for r in found if r.project_id in shown}
+        yield View(store, place, project, tuple(sorted(shown)), skipped, names, paths)
         caches.refresh(store.conn, project)
 
 
@@ -174,6 +176,20 @@ def visible_project(view: View, ref: str) -> dict[str, Any]:
                         f"projects referred in [{workspace.SECTION}] of {workspace.FOLDER}/{workspace.FILE} that can "
                         f"be used now. To see every project, open the browser: dmem ui.") from exc
     return next(p for p in candidates if p["id"] == found)
+
+
+def own_project(view: View, ref: str) -> dict[str, Any]:
+    """This workspace's own project, named as `visible_project` accepts: a referred project can be read here but
+    never changed (its settings and its ledger belong to its own workspace).
+
+    Raises:
+        ToolError: the name is not this project.
+    """
+    project = visible_project(view, ref)
+    if project["id"] != view.project_id:
+        raise ToolError(f"Project {project['name']} is referred here, so it can only be read from this workspace. "
+                        "To change or restore it, run the command in its own folder, or open the browser: dmem ui.")
+    return project
 
 
 # ---------------------------------------------------------------- show and trace

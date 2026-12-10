@@ -78,6 +78,25 @@ def user_path(text: str, user_home: Path | None = None, windows: bool | None = N
 
 # ---------------------------------------------------------------- data home layout
 
+PRIVATE_UMASK = 0o077
+
+
+def private_files() -> None:
+    """Make every file and folder this process creates readable by the user only (Unix; on Windows the user's
+    profile folder's own permissions apply)."""
+    if os.name == "posix":
+        os.umask(PRIVATE_UMASK)
+
+
+def secure_home() -> None:
+    """Make the data home and the database files the user's only, repairing an earlier, wider setting (Unix)."""
+    if os.name != "posix":
+        return
+    folder = home()
+    for path in (folder, *(folder / f"dmem.sqlite{end}" for end in ("", "-wal", "-shm"))):
+        if path.exists():
+            path.chmod(0o700 if path.is_dir() else 0o600)
+
 def home() -> Path:
     """The folder that holds all user data: `DMEM_HOME`, else `~/.dmem` (read at call time)."""
     return Path(os.environ.get(HOME_ENV) or Path.home() / ".dmem")

@@ -91,6 +91,31 @@ class ProjectCommandTests(CliCase):
                 self.assertEqual(code, 1)
                 self.assertIn("dmem ui", err)
 
+    def test_a_referred_project_is_read_but_never_changed(self):
+        from dmem import backup  # pylint: disable=import-outside-toplevel  # after DMEM_HOME is set
+        refer(self.a, self.b)
+        self.record(self.b, title="Beta choice")
+        folder = backup.backup()["path"]
+        for argv in (("project", "set", "beta", "sharing", "none"), ("restore", folder, "--project", "beta")):
+            with self.subTest(command=argv[0]):
+                code, _, err = self.dmem(*argv, "--cwd", self.a)
+                self.assertEqual(code, 1)
+                self.assertIn("own folder", err)
+        (item,) = self.json_of("project", "show", "beta", "--cwd", self.b)["items"]
+        self.assertEqual((item["sharing"], item["decisions"]), ("tech", 1))
+
+    def test_a_referred_project_shows_only_the_folder_referred_here(self):
+        other = self.home / "work" / "beta-copy"
+        other.mkdir()
+        self.assertEqual(self.dmem("project", "link", self.b, "--cwd", other)[0], 0)
+        self.assertEqual(len(self.json_of("project", "show", "beta", "--cwd", self.b)["items"][0]["folders"]), 2)
+        refer(self.a, self.b)
+        (item,) = self.json_of("project", "show", "beta", "--cwd", self.a)["items"]
+        self.assertEqual([f["path"] for f in item["folders"]], [str(self.b.resolve())])
+        listed = {i["name"]: i for i in self.json_of("project", "list", "--cwd", self.a)["items"]}
+        self.assertEqual(listed["beta"]["current_path"], str(self.b.resolve()))
+        self.assertNotIn("beta-copy", json.dumps(listed))
+
     def test_show_lists_folders(self):
         self.record(self.a)
         (item,) = self.json_of("project", "show", "alpha", "--cwd", self.a)["items"]

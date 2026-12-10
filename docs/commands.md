@@ -90,8 +90,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
     retract each one, or select several and confirm or retract them together.
   - **Clean up**: decisions no longer in effect, optionally only those decided before a date. Select the ones you do
     not need and delete them permanently. The page asks first, then removes them exactly as `dmem prune ID… --apply`
-    does, after one backup, which it names; that backup still holds them until newer backups replace it or you
-    delete it. Any decision can also be deleted permanently from its own record.
+    does, after one backup, which it names. That backup holds a copy, and so may older backups and files you
+    exported. Any decision can also be deleted permanently from its own record.
 
   Each change is stored exactly as the matching command would store it, and a change to a decision that changed
   elsewhere after the page showed it is refused.
@@ -108,9 +108,11 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   one Markdown document; `dmem export --format adr -o docs/adr` writes one ADR-style Markdown file per decision.
 - `dmem export --all` adds the shared tech decisions of the referred projects. To see every project, use `dmem ui`.
 - `dmem backup` copies the database into a dated folder under `backups/` (the newest 10 are kept).
-- `dmem restore backups/20261201T090000Z` restores the whole database; a safety backup is taken first, and if the
-  copy fails it is put back. `--project alpha` restores only that project's decisions (this project or a referred
-  one), in one transaction; other projects and every folder binding stay as they are.
+- `dmem restore ~/.dmem/backups/20261201T090000Z` restores the whole database: give the folder exactly as
+  `dmem backup` printed it (a relative path is read from the folder you run the command in). A safety backup is taken
+  first, and if the copy fails it is put back. `--project alpha` restores only this workspace's own project, in one
+  transaction; other projects and every folder binding stay as they are. A referred project is restored from its
+  own folder.
 - `dmem rebuild` rebuilds this project's decisions from its events; `dmem rebuild --all` rebuilds the whole database.
   Backup, full restore and `rebuild --all` are whole-file maintenance and print no decisions.
 
@@ -170,8 +172,8 @@ any time.
   D-9Q2M --status retracted --apply`. If one no longer matches, nothing changes. A backup is taken first; then, in one
   transaction that holds the database so no other session can write meanwhile, they and every link to them are
   removed from the project's event log, and one `store.pruned` event records
-  only the ids and filters. The backup still holds them: delete that backup
-  folder to remove them completely. A decision that replaced one that is kept cannot be pruned alone. The browser's
+  only the ids and filters. The backup taken first holds a copy, and so may older backups
+  and exports: to remove every copy, delete those too. A decision that replaced one that is kept cannot be pruned alone. The browser's
   Clean up view does the same across projects, in one transaction: all of the choice goes, or none (see Browsing).
 - `dmem topics merge logs logging` moves every decision of this project from `logs` (and the topics below it) to
   `logging`, one edit each.
@@ -181,10 +183,11 @@ any time.
 - `dmem project list` lists this project and the referred projects used here, and names any referred project left
   out on this run with the reason. The command line never lists other projects; the browser (`dmem ui`) shows them
   all.
-- `dmem project show alpha` shows this project (or a referred one) and every folder bound to it.
-- `dmem project set alpha sharing none` keeps a project's decisions out of other projects entirely, from that
-  moment on; `dmem project set alpha sharing tech` shares its technology decisions again. It works on this project
-  or a referred one.
+- `dmem project show alpha` shows this project and every folder bound to it; for a referred project, only the
+  folder this workspace refers to.
+- `dmem project set alpha sharing none` keeps this project's decisions out of other projects entirely, from that
+  moment on; `dmem project set alpha sharing tech` shares its technology decisions again. It works on this
+  workspace's own project only: a referred project can be read here, never changed.
 - `dmem project link ../old-place` makes this workspace use the project bound to another folder: for a moved or
   recloned folder (a new path is a new project otherwise). When the old folder is gone, its binding is released, so
   a checkout made there later is a new project. It is refused when this workspace is already a project with

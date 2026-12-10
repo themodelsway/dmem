@@ -50,7 +50,7 @@ Windows SHALL come from:
 - **THEN** two windows with signal `design` and date 2026-01-02 come from it
 
 ### Requirement: Redaction
-Window text SHALL have private keys, common API key and token formats, password and secret assignments, email addresses, and long hex strings replaced by a redaction mark, and the home folder shown as `~`. An assignment SHALL be recognized with the field name quoted or not and with a prefix (`DB_PASSWORD`, `"client_secret"`), and its whole value SHALL be replaced, whether bare, quoted (several words, escaped quotes or line breaks) or a YAML block.
+Window text SHALL have private keys, common API key and token formats, password and secret assignments, email addresses, and long hex strings replaced by a redaction mark, and the home folder shown as `~`. An assignment SHALL be recognized with the field name quoted or not and with a prefix (`DB_PASSWORD`, `"client_secret"`), and its whole value SHALL be replaced, whether bare, quoted (several words, escaped quotes or line breaks) or a YAML block. Text SHALL be redacted whole before any part of it is cut for a window, so a cut never separates a value from the label that marks it.
 
 #### Scenario: Key in a transcript
 - **WHEN** a user message holds `api_key = sk-abcdefghijklmnopqrstuvwx`
@@ -59,6 +59,10 @@ Window text SHALL have private keys, common API key and token formats, password 
 #### Scenario: JSON value of several words
 - **WHEN** a message holds `{"password": "correct horse battery staple"}`
 - **THEN** no word of the value is in the window text
+
+#### Scenario: Secret across the cut
+- **WHEN** the agent's message before a user rule holds a quoted password longer than the part of the message a window keeps
+- **THEN** no part of the value is in the window text
 
 ### Requirement: Scan before reading
 `dmem harvest scan` SHALL report, for each source kind, the number of files, windows not yet done and characters, without printing any window text.

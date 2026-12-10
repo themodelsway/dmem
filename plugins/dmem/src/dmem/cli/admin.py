@@ -85,14 +85,14 @@ def cmd_backup(args: argparse.Namespace) -> None:
 
 
 def cmd_restore(args: argparse.Namespace) -> None:
-    """Restore from a backup folder: the whole database, or (--project) one project this workspace sees."""
+    """Restore from a backup folder: the whole database, or (--project) this workspace's own project."""
     folder = common.user_path(args.backup)
     if args.project is None:
         done = backup.restore(folder)
         print(f"Restored the whole database. A safety backup is at {done['safety_backup']}.")
         return
     with queries.reading(shared.folder(args)) as view:
-        project = queries.visible_project(view, args.project)
+        project = queries.own_project(view, args.project)
     done = backup.restore_project(folder, project)
     print(f"Restored project {project['name']} ({done['events']} events). A safety backup is at "
           f"{done['safety_backup']}.")
@@ -116,6 +116,6 @@ def register(sub: Any) -> None:
     p.set_defaults(fn=cmd_backup)
     p = sub.add_parser("restore", help="restore from a backup folder (a safety backup is taken first)")
     p.add_argument("backup", metavar="BACKUP", help="a folder under backups/")
-    p.add_argument("--project", metavar="P", help="restore only this project (this one or a referred one)")
+    p.add_argument("--project", metavar="P", help="restore only this workspace's own project (its name or id)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_restore)

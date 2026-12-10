@@ -160,7 +160,8 @@ def prune_seen(chosen: list[dict[str, str]]) -> dict[str, Any]:
             for project_id, versions in by_project.items():
                 done += _prune_in(conn, store, project_id, list(versions), {}, versions)
         _clear_leftovers(store)
-        caches.refresh(store.conn, None)
+        for project_id in by_project:              # the index, and each brief, so none keeps a deleted title
+            caches.refresh(store.conn, registry.project(store.conn, project_id))
     return {"pruned": done, "backup": folder}
 
 

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unittest
 from pathlib import Path
 
 from dmem import base
@@ -100,6 +101,23 @@ class InitAndStatusTests(CliCase):
         self.assertEqual((info["decisions"], info["shared_tech_decisions"], info["full_text"]), (1, 0, "fts5"))
         refer(self.a, self.b)
         self.assertEqual(self.json_of("status", "--cwd", self.a)["shared_tech_decisions"], 1)
+
+
+@unittest.skipUnless(os.name == "posix", "file modes are Unix")
+class PrivateFilesTests(CliCase):
+    def test_everything_is_the_users_only_under_a_permissive_umask(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.home.chmod(0o755)
+        base.db_path().chmod(0o644)
+        self.assertEqual(self.dmem("init", "--cwd", self.a)[0], 0)
+        self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(base.db_path().stat().st_mode & 0o777, 0o600)
+        os.umask(0o022)
+        self.record(self.a)
+        self.assertEqual(self.dmem("backup")[0], 0)
+        made = [p for p in self.home.rglob("*") if p.name != "dmem.sqlite"]
+        wide = [str(p.relative_to(self.home)) for p in made if p.stat().st_mode & 0o077]
+        self.assertEqual(wide, [])
 
 
 class BackupTests(CliCase):

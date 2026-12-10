@@ -22,6 +22,17 @@ class InitTests(StoreCase):
         self.assertTrue((folder / ".dmem" / "config.toml").is_file())
         self.assertEqual((folder / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
 
+    def test_a_missing_gitignore_is_always_put_back(self):
+        hand = self.home / "work" / "by-hand"
+        (hand / ".dmem").mkdir(parents=True)
+        (hand / ".dmem" / "config.toml").write_text("[referred-projects]\n", encoding="utf-8")
+        (self.a / ".dmem" / ".gitignore").unlink()
+        for folder in (hand, self.a):
+            with self.subTest(folder=folder.name):
+                binding.init(folder)
+                self.assertEqual((folder / ".dmem" / ".gitignore").read_text(encoding="utf-8"), "*\n")
+        self.assertEqual((hand / ".dmem" / "config.toml").read_text(encoding="utf-8"), "[referred-projects]\n")
+
     def test_deleted_settings_are_written_again_for_the_same_project(self):
         before = project_id(self.a)
         (self.a / ".dmem" / "config.toml").unlink()

@@ -52,6 +52,7 @@ def init_home() -> tuple[bool, int]:
         pass
     base.backups_dir().mkdir(parents=True, exist_ok=True)
     config.write_default()
+    base.secure_home()
     return not existed, moved
 
 

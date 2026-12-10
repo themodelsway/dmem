@@ -74,6 +74,23 @@ class RedactionTests(unittest.TestCase):
         self.assertTrue(clean.startswith("~"))
 
 
+class ClippedSecretTests(unittest.TestCase):
+    def test_a_secret_crossing_the_clip_is_gone(self):
+        value = "fakevalue" + "x" * 600
+        said = f'Set password = "{value}" and I recommend option A.'
+        turns = [Turn("assistant", "text", said), Turn("user", "text", "Always use option A.", anchor="u1")]
+        (found,) = windows.conversation(source(), turns)
+        self.assertNotIn("xxxxxxxxxx", found["text"])
+        self.assertIn("option A", found["text"])
+
+    def test_a_private_key_crossing_the_clip_is_gone(self):
+        key = "-----BEGIN RSA PRIVATE KEY-----\n" + "QUJD" * 200 + "\n-----END RSA PRIVATE KEY-----"
+        turns = [Turn("assistant", "text", f"{key}\nI recommend option A."),
+                 Turn("user", "text", "Always use option A.", anchor="u1")]
+        (found,) = windows.conversation(source(), turns)
+        self.assertNotIn("QUJDQUJD", found["text"])
+
+
 class StructuredSecretTests(unittest.TestCase):
     """Secrets in JSON, YAML and env form, with quoted, multiword and multiline values."""
 
