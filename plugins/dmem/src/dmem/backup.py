@@ -5,9 +5,11 @@
   backups/<UTC timestamp>/projects/<project id>/store.sqlite
   backups/<UTC timestamp>/manifest.json     every file with its store kind, written last
 
-The project stores are copied before the registry, so every project store in a backup is registered in it. A full
-restore checks that the folder holds exactly the files its manifest lists, each of the kind listed and every project
-registered, before it changes anything; a folder without a manifest can only restore single projects.
+The project stores are copied before the registry, so every project store in a backup is registered in it; a
+project registered while the backup ran has its store copied after the registry, and a registered project that has
+no store yet is listed in the manifest as `empty`. A full restore checks that the folder holds exactly the files its
+manifest lists, each of the kind listed, every project store registered and every registered project either stored
+or listed as empty, before it changes anything; a folder without a manifest can only restore single projects.
 
 Restore always takes a safety backup first, copies into the live files page by page (other sessions simply wait),
 and then rebuilds the commons. A full restore makes the live stores exactly the backup's set: a project store the
@@ -102,17 +104,45 @@ def _backup_into(folder: Path) -> Path:
     order = sorted(live, key=lambda rel: (rel == "registry.sqlite", rel))
     try:
         for rel in order:
-            target_path = folder / rel
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-            with contextlib.closing(sqlite3.connect(live[rel], timeout=stores.BUSY_TIMEOUT_MS / 1000)) as source, \
-                    contextlib.closing(sqlite3.connect(target_path)) as target:
-                copy_database(source, target)
-        manifest = {"version": 1, "files": {rel: kind_of(rel) for rel in order}}
+            _copy_out(live[rel], folder / rel)
+        late, empty = _late_projects(folder, set(order))
+        for rel in late:
+            _copy_out(base.home() / rel, folder / rel)
+        manifest = {"version": 1, "files": {rel: kind_of(rel) for rel in [*order, *late]}, "empty": empty}
         (folder / MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True), encoding="utf-8")
     except (OSError, sqlite3.Error) as exc:
         shutil.rmtree(folder, ignore_errors=True)
         raise ToolError(f"Backup failed ({exc}); nothing was kept.") from exc
     return folder
+
+
+def _copy_out(live: Path, target_path: Path) -> None:
+    """Copy one live store to `target_path` in a backup folder."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(live, timeout=stores.BUSY_TIMEOUT_MS / 1000)) as source, \
+            contextlib.closing(sqlite3.connect(target_path)) as target:
+        copy_database(source, target)
+
+
+def _registered(registry_file: Path) -> set[str]:
+    """The ids of the projects a registry file knows."""
+    with contextlib.closing(sqlite3.connect(f"file:{registry_file}?mode=ro", uri=True)) as conn:
+        return {r[0] for r in conn.execute("SELECT id FROM projects")}
+
+
+def _late_projects(folder: Path, copied: set[str]) -> tuple[list[str], list[str]]:
+    """After the registry was copied: the stores of projects it knows that were not copied yet but exist now, and
+    the ids of the projects it knows that have no store at all."""
+    late, empty = [], []
+    for project_id in sorted(_registered(folder / "registry.sqlite")):
+        rel = f"projects/{project_id}/store.sqlite"
+        if rel in copied:
+            continue
+        if (base.home() / rel).exists():
+            late.append(rel)
+        else:
+            empty.append(project_id)
+    return late, empty
 
 
 def kind_of(rel: str) -> str:
@@ -167,7 +197,8 @@ def _check_full(folder: Path, files: dict[str, Path]) -> None:
     """
     shown = hide_home(str(folder))
     try:
-        listed = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["files"]
+        manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+        listed = manifest["files"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ToolError(f"{shown} has no readable list of its stores, so it cannot be checked as a full backup; "
                         "restore single projects from it with --project. Nothing was changed.") from exc
@@ -178,12 +209,16 @@ def _check_full(folder: Path, files: dict[str, Path]) -> None:
         raise ToolError(f"{shown} is not a complete backup ({detail}); nothing was changed.")
     for rel, path in files.items():
         _check(path, listed[rel])
-    with contextlib.closing(sqlite3.connect(f"file:{files['registry.sqlite']}?mode=ro", uri=True)) as conn:
-        registered = {r[0] for r in conn.execute("SELECT id FROM projects")}
-    unknown = sorted(rel for rel in files if kind_of(rel) == "project" and rel.split("/")[1] not in registered)
+    registered = _registered(files["registry.sqlite"])
+    stored = {rel.split("/")[1] for rel in files if kind_of(rel) == "project"}
+    unknown = sorted(stored - registered)
     if unknown:
         raise ToolError(f"{shown} holds project stores its registry does not know ({', '.join(unknown)}); nothing "
                         "was changed.")
+    lacking = sorted(registered - stored - set(manifest.get("empty", [])))
+    if lacking:
+        raise ToolError(f"{shown} lacks the stores of registered projects ({', '.join(lacking)}); nothing was "
+                        "changed.")
 
 
 def restore(folder: Path, project_ref: str | None = None) -> dict[str, Any]:

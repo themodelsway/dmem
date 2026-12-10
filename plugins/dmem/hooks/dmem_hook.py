@@ -4,7 +4,7 @@ Run by the agent as `python3 dmem_hook.py session-start|user-prompt|session-end`
 input. It uses only the standard library and runs on Python 3.9 or newer, so it needs no environment of its own. It
 reads only the cache files that `dmem` writes, never a store. It tells the session's project by the commands' own
 identity rule (`src/dmem/identity.py`, which asks git for the checkout's root commits and `origin`) and shows nothing
-when that rule cannot tell. It prints nothing when it has nothing useful to say, and always exits 0.
+when that rule cannot tell or git does not answer within GIT_BUDGET. It prints nothing when it has nothing useful to say, and always exits 0.
 """
 from __future__ import annotations
 
@@ -13,12 +13,14 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 BRIEF_LINES = 5
 HINT_LINES = 3
+GIT_BUDGET = 1.5          # seconds for all git calls of one run; the hooks are declared with a 3-second timeout
 SKILLS_LINE = ("Before settling a choice, use the recall-decisions skill; once a choice is settled, use the "
                "capture-decision skill.")
 
@@ -52,9 +54,32 @@ def identity_rule() -> Any:
     return module
 
 
+class OutOfTime(Exception):
+    """The git calls of this run used up GIT_BUDGET; the hook then shows nothing."""
+
+
+DEADLINE: list[float] = []       # set once per run by `start_clock`
+
+
+def start_clock() -> None:
+    """Start the run's git budget."""
+    DEADLINE[:] = [time.monotonic() + GIT_BUDGET]
+
+
 def quick_git(args: list[str], cwd: Path) -> str | None:
-    """`git <args>` in `cwd` with a short timeout, so a hook stays fast."""
-    return identity_rule().run_git(args, cwd, timeout=2)
+    """`git <args>` in `cwd` within what is left of the run's budget.
+
+    Raises:
+        OutOfTime: the budget ran out before or during the call (a timed-out call would otherwise look like "not a
+            git checkout" and could match the wrong project).
+    """
+    left = (DEADLINE[0] if DEADLINE else time.monotonic() + GIT_BUDGET) - time.monotonic()
+    if left <= 0:
+        raise OutOfTime
+    out = identity_rule().run_git(args, cwd, timeout=left)
+    if DEADLINE and time.monotonic() >= DEADLINE[0]:
+        raise OutOfTime
+    return out
 
 
 def project_of(cwd: str, index: dict[str, Any]) -> str | None:
@@ -147,6 +172,7 @@ def run(event: str, payload: dict[str, Any], home: Path) -> list[str]:
 
 def main(argv: list[str]) -> int:
     """Read the hook input, print what is useful, and always return 0."""
+    start_clock()
     try:
         payload = json.loads(sys.stdin.read() or "{}")
         lines = run(argv[1] if len(argv) > 1 else "", payload if isinstance(payload, dict) else {}, data_home())

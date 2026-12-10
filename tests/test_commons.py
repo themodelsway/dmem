@@ -94,6 +94,21 @@ class MarkerTests(StoreCase):
         operations.edit(self.a, target["id"], "scope", "project", self.git)
         self.assertNotIn((user["id"], target["id"]), {(r[0], r[1]) for r in _entry_links()})
 
+    def test_a_schema_upgrade_publishes_the_replayed_state_again(self):
+        operations.record(self.a, sample_draft(title="Replayed title"), self.git)
+        shared = stores.open_store(base.commons_path(), "commons")
+        own = open_project(self.a, self.git)
+        try:
+            with shared.transaction(write=True) as conn:     # what the older replay rules had published
+                conn.execute("UPDATE entries SET status = 'superseded'")
+            with own.transaction(write=True) as conn:        # an older schema, so the next open replays
+                conn.execute("PRAGMA user_version = 1")
+        finally:
+            shared.close()
+            own.close()
+        operations.record(self.a, sample_draft(scope="project", title="Any later command"), self.git)
+        self.assertEqual([r["status"] for r in commons_rows()], ["accepted"])
+
 
 def _entry_links():
     store = stores.open_store(base.commons_path(), "commons")

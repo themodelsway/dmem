@@ -26,7 +26,7 @@ from dmem import events, ids, project_store, registry, schema, stores
 from dmem.events import dump
 from dmem.stores import Store
 
-MARKER: Final[str] = "commons_marker"
+MARKER: Final[str] = schema.PROJECTION_MARKER
 LINK_KINDS: Final[tuple[str, ...]] = ("supersedes", "depends_on", "reaffirms")
 
 

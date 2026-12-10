@@ -49,6 +49,10 @@ class HomeCase(unittest.TestCase):
         self.previous_home = os.environ.get("DMEM_HOME")
         self.home = Path(tempfile.mkdtemp(prefix="dmem-case-"))
         os.environ["DMEM_HOME"] = str(self.home)
+        settings = REPO_ROOT / ".dmem"
+        had_settings = settings.exists()
+        self.addCleanup(lambda: self.assertTrue(had_settings or not settings.exists(),
+                                                "this test wrote .dmem/ into the repository; give init a --cwd"))
         self.addCleanup(self._restore_home)
 
     def _restore_home(self) -> None:
@@ -164,9 +168,9 @@ def fake_repo(folder: Path, roots: Sequence[str] = ("ROOT1",), remote: str | Non
               default: str | None = "main", shallow: bool = False) -> dict[tuple[str, tuple[str, ...]], str]:
     """The answers git would give for a repository whose top folder is `folder` (for FakeGit)."""
     top = str(folder.resolve())
-    answers = {(top, ("rev-parse", "--show-toplevel")): top,
+    answers = {(top, ("rev-parse", "--is-shallow-repository", "--show-toplevel")):
+               f"{'true' if shallow else 'false'}\n{top}",
                (top, ("rev-list", "--max-parents=0", "HEAD")): "\n".join(roots),
-               (top, ("rev-parse", "--is-shallow-repository")): "true" if shallow else "false",
                (top, ("rev-parse", "--abbrev-ref", "HEAD")): branch}
     if remote:
         answers[(top, ("config", "--get", "remote.origin.url"))] = remote

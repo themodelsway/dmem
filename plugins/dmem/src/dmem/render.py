@@ -142,6 +142,8 @@ def _history_text(entry: dict[str, Any]) -> str:
         return f"{entry['link']} {entry['to']}"
     if kind in ("superseded_by", "depended_on_by", "reaffirmed_by"):
         return f"{kind.replace('_', ' ')} {entry['from']}"
+    if kind == "closed":
+        return f"superseded when {entry['by']} was confirmed"
     if kind == "deprecated":
         return f"deprecated until {entry['until']}" + (f" ({entry['note']})" if entry.get("note") else "")
     return kind

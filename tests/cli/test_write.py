@@ -207,6 +207,32 @@ class RestoreTests(CliCase):
         self.assertEqual(len(self.json_of("recall", "--cwd", self.a)["items"]), 1)
         self.assertEqual(len(self.json_of("recall", "--cwd", self.b)["items"]), 1)
 
+    def test_a_project_made_while_the_backup_runs_is_in_it(self):
+        self.record(self.a)
+        listed_before = backup.live_files()
+        self.record(self.b, title="Made during the backup")
+        with mock.patch.object(backup, "live_files", return_value=listed_before):
+            folder = backup.backup()["path"]
+        self.record(self.b, title="After the backup")
+        code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([i["title"] for i in self.json_of("recall", "--cwd", self.b)["items"]],
+                         ["Made during the backup"])
+
+    def test_a_registered_project_whose_store_was_left_out_changes_nothing(self):
+        self.record(self.a)
+        self.record(self.b, title="Beta")
+        folder = self.take_backup()
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        gone = next(rel for rel in manifest["files"] if rel.startswith("projects/"))
+        (folder / gone).unlink()
+        del manifest["files"][gone]
+        (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        code, _, err = self.dmem("restore", folder)
+        self.assertEqual(code, 1)
+        self.assertIn("lacks the stores of registered projects", err)
+        self.assertEqual(len(stores.project_ids_on_disk()), 2)
+
     def test_a_file_of_the_wrong_kind_changes_nothing(self):
         self.record(self.a)
         folder = self.take_backup()

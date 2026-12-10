@@ -84,13 +84,12 @@ def resolve(cwd: Path, git: GitRunner = run_git, details: bool = True) -> Identi
     `details` adds the branch and the default branch (used to name a Context); the hooks leave them out.
     """
     folder = cwd.resolve()
-    top_text = git(["rev-parse", "--show-toplevel"], folder)
-    if not top_text:
+    answer = (git(["rev-parse", "--is-shallow-repository", "--show-toplevel"], folder) or "").splitlines()
+    if len(answer) < 2:                                # one call for both, so the hooks stay fast
         return Identity(folder=str(folder), name=folder.name or str(folder), strength="weak")
-    top = Path(top_text)
+    shallow, top = answer[0] == "true", Path(answer[-1])
     remote = normalize_remote(git(["config", "--get", "remote.origin.url"], top))
     roots_text = git(["rev-list", "--max-parents=0", "HEAD"], top)
-    shallow = git(["rev-parse", "--is-shallow-repository"], top) == "true"
     identity = Identity(folder=str(top), name=top.name, strength="strong", remote=remote)
     if details:
         branch = git(["rev-parse", "--abbrev-ref", "HEAD"], top)

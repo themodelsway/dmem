@@ -1,6 +1,10 @@
 import unittest
+from unittest import mock
 
+from dmem import base, operations, project_store
+from dmem.ui import api
 from tests.cli.support import CliCase
+from tests.support import sample_draft
 from tests.ui.support import client, post
 
 
@@ -58,7 +62,7 @@ class EditTests(ApiCase):
         item = self.owner_item(self.record(self.a)["id"])
         path = f"/api/decisions/{item['project_id']}/{item['id']}/retract"
         self.assertEqual(post(client(), path, {}).status_code, 400)
-        self.assertEqual(post(client(), f"{path[:-7]}explode", {"version": 1}).status_code, 400)
+        self.assertEqual(post(client(), f"{path[:-7]}explode", {"version": "1-x"}).status_code, 400)
 
 
 class LifecycleTests(ApiCase):
@@ -99,6 +103,46 @@ class ChangedElsewhereTests(ApiCase):
         self.assertIn("changed since it was opened", response.json()["error"])
         card = self.json_of("show", item["id"], "--cwd", self.a)["items"][0]
         self.assertEqual(card["why"], "Changed from the command line.")
+
+    def test_a_version_seen_before_a_restore_never_matches_a_later_edit(self):
+        item = self.owner_item(self.record(self.a)["id"])
+        self.assertEqual(self.dmem("backup")[0], 0)
+        folder = max(p for p in base.backups_dir().iterdir() if "before-restore" not in p.name)
+        page = self.change(item, "edit", field="why", value="Edited on the page.").json()["item"]
+        self.assertEqual(self.dmem("restore", folder)[0], 0)
+        self.json_of("edit", item["id"], "why", "Edited from the command line.", "--cwd", self.a)
+        response = self.change(page, "edit", field="why", value="Edited on the page again.")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["item"]["why"], "Edited from the command line.")
+
+    def test_confirming_a_replacement_changes_the_replaced_decisions_version(self):
+        old = self.record(self.a)
+        operations.record(self.a, sample_draft(title="Replacement", links=[{"kind": "supersedes", "to": old["id"]}]),
+                          review="unreviewed")
+        page = self.owner_item(old["id"])
+        new_id = next(i["id"] for i in self.owner_items() if i["title"] == "Replacement")
+        self.json_of("confirm", new_id, "--cwd", self.a)
+        response = self.change(page, "edit", field="why", value="Edited on the page.")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["item"]["status"], "superseded")
+        self.assertIn("closed", self.history_kinds(old["id"], self.a))
+
+    def test_a_card_and_its_version_come_from_one_state(self):
+        decision_id = self.record(self.a)["id"]
+        real, edited = project_store.links_of, []
+
+        def edit_midway(conn, wanted):
+            if not edited:
+                edited.append(1)
+                operations.edit(self.a, decision_id, "why", "Edited while the card was read.")
+            return real(conn, wanted)
+
+        project_id = self.owner_item(decision_id)["project_id"]
+        with mock.patch.object(project_store, "links_of", side_effect=edit_midway):
+            item = api.owner_item(project_id, decision_id)
+        self.assertNotEqual(item["why"], "Edited while the card was read.")
+        response = self.change(item, "edit", field="why", value="Edited on the page.")
+        self.assertEqual(response.status_code, 409)
 
 
 if __name__ == "__main__":

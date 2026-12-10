@@ -42,10 +42,11 @@ def owner_view(include_retracted: bool) -> dict[str, Any]:
 
     def each(project_id: str, store: stores.Store) -> None:
         project = known.get(project_id, {"id": project_id, "name": project_id})
-        rows = search.candidates(store.conn, "project", search.Filters(status="any"))
-        forms = ids.short_forms([r["id"] for r in rows])
-        items.extend(_owner_item(store.conn, project, r, forms[r["id"]]) for r in rows
-                     if include_retracted or r["status"] != "retracted")
+        with store.transaction(write=False) as conn:  # cards, links, histories and versions from one state
+            rows = search.candidates(conn, "project", search.Filters(status="any"))
+            forms = ids.short_forms([r["id"] for r in rows])
+            items.extend(_owner_item(conn, project, r, forms[r["id"]]) for r in rows
+                         if include_retracted or r["status"] != "retracted")
 
     stores.open_all_projects(each)
     return {"dmem": render.FORMAT_VERSION, "kind": "ui", "items": items}
@@ -57,11 +58,12 @@ def owner_item(project_id: str, decision_id: str) -> dict[str, Any]:
         project = registry.project(opened.registry.conn, project_id)
         if opened.own is None or project is None:
             raise ToolError(f"No project with id {project_id} has decisions.")
-        row = project_store.decision(opened.own.conn, decision_id)
-        if row is None:
-            raise ToolError(f"No decision with id {decision_id} in this project.")
-        short = ids.short_forms(project_store.decision_ids(opened.own.conn))[decision_id]
-        return _owner_item(opened.own.conn, project, row, short)
+        with opened.own.transaction(write=False) as conn:  # the card and its version from one state
+            row = project_store.decision(conn, decision_id)
+            if row is None:
+                raise ToolError(f"No decision with id {decision_id} in this project.")
+            short = ids.short_forms(project_store.decision_ids(conn))[decision_id]
+            return _owner_item(conn, project, row, short)
 
 
 # ---------------------------------------------------------------- endpoints
@@ -74,7 +76,7 @@ def snapshot(request: Request) -> JSONResponse:
         return JSONResponse({"error": base.hide_home(str(exc))}, status_code=400)
 
 
-ACTIONS: dict[str, Callable[[str, str, dict[str, Any], int], Any]] = {
+ACTIONS: dict[str, Callable[[str, str, dict[str, Any], str], Any]] = {
     "edit": lambda p, d, b, v: operations.edit(p, d, str(b["field"]), str(b["value"]), version=v),
     "deprecate": lambda p, d, b, v: operations.deprecate(p, d, b.get("note") or None, b.get("at") or None, version=v),
     "retract": lambda p, d, _b, v: operations.retract(p, d, version=v),
@@ -89,7 +91,7 @@ async def change(request: Request) -> JSONResponse:
     try:
         body = await request.json()
         version = body["version"]
-        if action is None or not isinstance(body, dict) or not isinstance(version, int):
+        if action is None or not isinstance(body, dict) or not isinstance(version, str):
             raise KeyError("version")
     except (ValueError, KeyError, TypeError):
         return JSONResponse({"error": "Send a JSON object with the fields of this change and its version."},
@@ -98,7 +100,7 @@ async def change(request: Request) -> JSONResponse:
 
 
 def _apply(action: Callable[..., Any], project_id: str, decision_id: str, body: dict[str, Any],
-           version: int) -> JSONResponse:
+           version: str) -> JSONResponse:
     """Run one change and answer with the decision afterwards, or why it was refused."""
     try:
         result = action(project_id, decision_id, body, version)

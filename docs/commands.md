@@ -91,7 +91,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   first. Without `--project` it restores every store, and the live stores become exactly the backup's set: a
   project store the backup does not have is removed (it stays in the safety backup). A full restore first checks
   the backup's `manifest.json`: the folder must hold exactly the stores it lists, each of the kind listed, and its
-  registry must know every project store in it; otherwise nothing changes. A backup folder without a manifest (made
+  registry must know every project store in it, and every project it knows must have its store there (or be
+  listed as having none); otherwise nothing changes. A project made while the backup runs is included. A backup folder without a manifest (made
   by an earlier version) restores single projects only. If a copy fails, the safety backup is put back. If a restore is stopped partway, restore the safety backup to get the previous state.
 - `dmem rebuild` rebuilds this project's derived tables from its events; `dmem rebuild --all` rebuilds every project
   and the shared store.

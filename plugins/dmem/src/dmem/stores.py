@@ -182,8 +182,11 @@ def _ensure_schema(store: Store) -> None:
 def rebuild_derived(store: Store) -> int:
     """Drop and recreate the derived tables and replay every event into them (inside the caller's transaction).
 
-    Returns how many events were replayed (0 for the commons, which has no events of its own).
+    Returns how many events were replayed (0 for the commons, which has no events of its own). A project store
+    also forgets how far its commons projection got, so the next command publishes the replayed state again.
     """
+    if store.kind == "project":
+        store.conn.execute("DELETE FROM meta WHERE key = ?", (schema.PROJECTION_MARKER,))
     schema.drop_derived(store.conn, store.kind)
     schema.create_derived(store.conn, store.kind)
     if not schema.has_events(store.kind):

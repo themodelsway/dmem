@@ -143,8 +143,12 @@ A command that only reads SHALL catch its project's projection up only when it c
 - **THEN** recall answers without waiting, and a later command catches A's projection up
 
 ### Requirement: Commons is rebuildable
-The commons SHALL be derived data. `dmem rebuild --all` SHALL recreate it from every project store's events, applying the scope and sharing rules. Deleting the commons file SHALL lose nothing that this rebuild cannot restore.
+The commons SHALL be derived data. `dmem rebuild --all` SHALL recreate it from every project store's events, applying the scope and sharing rules. Deleting the commons file SHALL lose nothing that this rebuild cannot restore. When a project store's derived tables are rebuilt (a schema upgrade, `dmem rebuild` or prune), the next command for that project SHALL publish its whole shareable state to the commons again.
 
 #### Scenario: Commons deleted
 - **WHEN** the commons file is deleted and `dmem rebuild --all` is run
 - **THEN** the commons holds exactly the shareable tech entries it held before
+
+#### Scenario: Schema upgrade changes a replayed status
+- **WHEN** a project store is opened by a version whose replay gives a shared decision a different status
+- **THEN** the next command for that project shows the new status in the commons

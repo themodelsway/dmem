@@ -41,11 +41,15 @@ At session end, the hook SHALL append one JSON line to `harvest/queue.jsonl` in 
 - **THEN** the queue gains one line with that session's id and transcript path
 
 ### Requirement: Hooks never get in the way
-The hook script SHALL exit 0 in every case, SHALL NOT open a store, SHALL read only the cache files and its input (besides loading the plugin's own identity module and asking git about the folder), and SHALL finish within 100 ms on a cached data home. It SHALL use only the Python standard library and run on Python 3.9 or newer.
+The hook script SHALL exit 0 in every case, SHALL NOT open a store, SHALL read only the cache files and its input (besides loading the plugin's own identity module and asking git about the folder), and SHALL finish within 100 ms on a cached data home, in a plain folder and in a git checkout. Its git calls SHALL share one time budget per run that ends well before the hook's declared timeout; when git does not answer within it, the hook SHALL print nothing rather than guess the project. Every hook SHALL declare a timeout of at most 3 seconds, which every supported agent host accepts unchanged. It SHALL use only the Python standard library and run on Python 3.9 or newer.
 
 #### Scenario: Broken input
 - **WHEN** the hook gets invalid JSON on stdin or the caches are missing
 - **THEN** it prints nothing and exits 0
+
+#### Scenario: Git is slow
+- **WHEN** every git call takes longer than the hook's git budget
+- **THEN** the hook prints nothing and exits 0 before its declared timeout
 
 ### Requirement: Caches follow every session
 `dmem` SHALL refresh the hook caches at the end of every read or write session, using only the stores that session has open, and SHALL write each file under a temporary name and then rename it. The index SHALL carry the registry's last event number, and a refresh SHALL NOT replace an index made from a newer registry state. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches, and a sharing change SHALL rewrite the index. The caches SHALL hold no other project's decisions or topics: the index names projects, their identity and folders only, and a brief holds one project's own decisions.

@@ -1,6 +1,8 @@
 """session-hooks spec: the hook script that the agents run (`plugins/dmem/hooks/dmem_hook.py`)."""
 import ast
 import json
+import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -156,6 +158,33 @@ class RobustnessTests(CliCase):
             timings.append(time.perf_counter() - start)
         self.assertLess(statistics.median(timings), 0.1)
 
+    def test_fast_in_a_git_checkout(self):
+        repo = needs_git(self, self.home / "work" / "gamma")
+        for n in range(30):
+            self.record(repo, title=f"Choice {n}", topics=[f"area-{n}"])
+        timings = []
+        for _ in range(5):
+            start = time.perf_counter()
+            self.assertIn("area-1", run_hook("user-prompt", {"cwd": str(repo), "prompt": "area 1"}, self.home).stdout)
+            timings.append(time.perf_counter() - start)
+        self.assertLess(statistics.median(timings), 0.1)
+
+    def test_slow_git_shows_nothing_within_the_declared_timeout(self):
+        repo = needs_git(self, self.home / "work" / "gamma")
+        self.record(repo, title="Hidden while git is slow")
+        stand_in = self.home / "slow-bin"
+        stand_in.mkdir()
+        (stand_in / "git").write_text("#!/bin/sh\nsleep 1\nexec \"$REAL_GIT\" \"$@\"\n", encoding="utf-8")
+        (stand_in / "git").chmod(0o755)
+        real = shutil.which("git")
+        assert real is not None
+        os.environ["REAL_GIT"] = real
+        self.addCleanup(os.environ.pop, "REAL_GIT", None)
+        start = time.perf_counter()
+        result = run_hook("session-start", {"cwd": str(repo)}, self.home, path=f"{stand_in}{os.pathsep}/usr/bin:/bin")
+        self.assertLess(time.perf_counter() - start, 2.5)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
 
 class ScriptRuleTests(unittest.TestCase):
     def test_parses_as_python_3_9(self):
@@ -165,7 +194,7 @@ class ScriptRuleTests(unittest.TestCase):
         ast.parse(IDENTITY.read_text(encoding="utf-8"), feature_version=(3, 9))
 
     def test_imports_only_the_standard_library_and_never_a_store(self):
-        allowed = {"__future__", "json", "os", "re", "subprocess", "sys", "datetime", "pathlib", "typing", "importlib",
+        allowed = {"__future__", "json", "os", "re", "subprocess", "sys", "datetime", "pathlib", "typing", "importlib", "time",
                    "collections", "dataclasses"}
         for script in (HOOK, IDENTITY):
             tree = ast.parse(script.read_text(encoding="utf-8"))
@@ -187,3 +216,11 @@ class ScriptRuleTests(unittest.TestCase):
         for event, groups in config.items():
             (command,) = [h["command"] for g in groups for h in g["hooks"]]
             self.assertIn('"${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py"', command, event)
+
+    def test_declared_timeouts_fit_every_host_and_leave_room_after_the_git_budget(self):
+        config = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        budget = float(re.search(r"^GIT_BUDGET = ([\d.]+)", HOOK.read_text(encoding="utf-8"), re.M).group(1))
+        for event, groups in config.items():
+            for hook in (h for g in groups for h in g["hooks"]):
+                self.assertLessEqual(hook["timeout"], 3, event)   # Codex clamps SessionEnd to 3 seconds
+                self.assertLessEqual(budget + 1, hook["timeout"], event)

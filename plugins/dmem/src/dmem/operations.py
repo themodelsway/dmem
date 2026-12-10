@@ -268,7 +268,7 @@ WITHDRAWING = frozenset({"decision.edited", "decision.retracted"})
 
 
 def _change(place: Place, id_text: str, kind: str, build: Build, git: GitRunner,
-            version: int | None = None) -> tuple[dict[str, Any], bool]:
+            version: str | None = None) -> tuple[dict[str, Any], bool]:
     """Append one change event to a decision (built from the current row), then project it.
 
     A withdrawing change removes the decision's commons entry before it commits, so an interruption leaves the
@@ -296,7 +296,7 @@ def _change(place: Place, id_text: str, kind: str, build: Build, git: GitRunner,
 
 
 def edit(place: Place, id_text: str, field: str, value: str, git: GitRunner = projects.run_git,
-         version: int | None = None) -> dict[str, Any]:
+         version: str | None = None) -> dict[str, Any]:
     """Change one editable field (checked against its limits); the earlier value stays in the history.
 
     Raises:
@@ -319,7 +319,7 @@ def edit(place: Place, id_text: str, field: str, value: str, git: GitRunner = pr
 
 
 def deprecate(place: Place, id_text: str, note: str | None, at: str | None,
-              git: GitRunner = projects.run_git, version: int | None = None) -> dict[str, Any]:
+              git: GitRunner = projects.run_git, version: str | None = None) -> dict[str, Any]:
     """Mark an accepted decision as no longer applying, closing its validity at `at` (default now).
 
     Raises:
@@ -376,7 +376,7 @@ def confirm_all(place: Place, ids_text: list[str], git: GitRunner = projects.run
 
 
 def retract(place: Place, id_text: str, git: GitRunner = projects.run_git,
-            version: int | None = None) -> dict[str, Any]:
+            version: str | None = None) -> dict[str, Any]:
     """Mark a decision as recorded in error (it is hidden, never deleted).
 
     Raises:
@@ -390,7 +390,7 @@ def retract(place: Place, id_text: str, git: GitRunner = projects.run_git,
 
 
 def link(place: Place, id_text: str, kind: str, other_text: str, git: GitRunner = projects.run_git,
-         version: int | None = None) -> tuple[dict[str, Any], bool]:
+         version: str | None = None) -> tuple[dict[str, Any], bool]:
     """Link two recorded decisions of one project; a supersede closes the other at this decision's time.
 
     Returns the linking decision afterwards and whether the link is new (an existing link changes nothing).

@@ -140,10 +140,11 @@ def _review(conn: sqlite3.Connection, decision_id: str) -> str | None:
     return row[0] if row else None
 
 
-def _close(conn: sqlite3.Connection, decision_id: str, at: str) -> None:
-    """Supersede an accepted decision at `at`."""
-    conn.execute("UPDATE decisions SET status = 'superseded', valid_until = ? WHERE id = ? AND status = 'accepted'",
-                 (at, decision_id))
+def _close(conn: sqlite3.Connection, decision_id: str, at: str) -> bool:
+    """Supersede an accepted decision at `at`; True when it was accepted until now."""
+    done = conn.execute("UPDATE decisions SET status = 'superseded', valid_until = ? WHERE id = ? AND status = 'accepted'",
+                        (at, decision_id))
+    return done.rowcount > 0
 
 
 def _confirmed(conn: sqlite3.Connection, event: Event) -> None:
@@ -155,7 +156,8 @@ def _confirmed(conn: sqlite3.Connection, event: Event) -> None:
     if row and row[0] != "retracted":
         for to_id, at in conn.execute("SELECT to_id, at FROM links WHERE from_id = ? AND kind = 'supersedes'",
                                       (decision_id,)).fetchall():
-            _close(conn, to_id, at)
+            if _close(conn, to_id, at):                # its history (and so its version) shows why it changed
+                _history(conn, to_id, event, {"kind": "closed", "by": decision_id})
 
 
 def _pruned(_conn: sqlite3.Connection, _event: Event) -> None:
@@ -194,10 +196,13 @@ def decision_ids(conn: sqlite3.Connection) -> list[str]:
     return [r[0] for r in conn.execute("SELECT id FROM decisions ORDER BY id")]
 
 
-def version(conn: sqlite3.Connection, decision_id: str) -> int:
-    """The decision's version: the sequence number of the last event that touched it (0 when none did)."""
-    row = conn.execute("SELECT max(seq) FROM decision_history WHERE decision_id = ?", (decision_id,)).fetchone()
-    return int(row[0] or 0)
+def version(conn: sqlite3.Connection, decision_id: str) -> str:
+    """The decision's version, opaque to callers: the sequence number and id of the last event that changed it
+    (directly or, like a confirmation closing it, indirectly), "" when none did. The event id is unique across
+    histories, so a version never repeats after a restore."""
+    row = conn.execute("SELECT seq, event_id FROM decision_history WHERE decision_id = ? ORDER BY seq DESC LIMIT 1",
+                       (decision_id,)).fetchone()
+    return f"{row[0]}-{row[1]}" if row else ""
 
 
 def incoming(conn: sqlite3.Connection, decision_id: str) -> list[str]:

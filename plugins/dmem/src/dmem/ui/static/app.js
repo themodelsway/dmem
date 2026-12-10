@@ -307,6 +307,7 @@ function linksSection(d) {
 function historySection(d) {
   if (!d.history || !d.history.length) return "";
   const what = h => h.kind === "edited" ? `Edited ${EDITABLE[h.field] ? EDITABLE[h.field].toLowerCase() : h.field}`
+    : h.kind === "closed" ? `Replaced when ${h.by} was confirmed`
     : h.kind === "linked" ? `${LINK_NAMES[h.link] || h.link} ${h.to}` : LINK_NAMES[h.kind] ? `${LINK_NAMES[h.kind]} ${h.from}`
     : h.kind[0].toUpperCase() + h.kind.slice(1) + (h.note ? `: ${h.note}` : "");
   return `<section class="sect"><h4>History</h4><ol class="history">${d.history.map(h =>

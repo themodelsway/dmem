@@ -13,7 +13,10 @@ import sqlite3
 from typing import Final
 
 KINDS: Final[tuple[str, ...]] = ("project", "registry", "commons")
-VERSION: Final[dict[str, int]] = {"project": 2, "registry": 2, "commons": 1}
+VERSION: Final[dict[str, int]] = {"project": 3, "registry": 2, "commons": 1}
+# Meta key in a project store: how far its projection into the commons is complete. Deleted when the store's
+# derived tables are rebuilt, since a replay under new rules can change what the commons should hold.
+PROJECTION_MARKER: Final[str] = "commons_marker"
 
 EVENTS: Final[str] = """
 CREATE TABLE IF NOT EXISTS events(

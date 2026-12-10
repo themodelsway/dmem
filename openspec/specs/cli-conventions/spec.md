@@ -112,7 +112,7 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 - **THEN** the stores are put back from the safety backup, and the command exits 1 naming that backup
 
 ### Requirement: Full restore replaces the whole set
-A restore without `--project` SHALL make the live stores exactly BACKUP's set. A backup SHALL copy the project stores before the registry and end with a `manifest.json` listing every file with its store kind. Before changing anything, a full restore SHALL check that BACKUP holds exactly the files its manifest lists, that each is a store of the kind listed, and that its registry knows every project store in it; a BACKUP without a registry or without a readable manifest SHALL be refused (one without a manifest still restores single projects). It SHALL remove each live project store that BACKUP does not have, which stays in the safety backup.
+A restore without `--project` SHALL make the live stores exactly BACKUP's set. A backup SHALL copy the project stores before the registry, then copy the store of any project the copied registry knows that was made while the backup ran, and end with a `manifest.json` listing every file with its store kind and, under `empty`, every registered project that has no store. Before changing anything, a full restore SHALL check that BACKUP holds exactly the files its manifest lists, that each is a store of the kind listed, that its registry knows every project store in it, and that every project its registry knows has a store in it or is listed as empty; a BACKUP without a registry or without a readable manifest SHALL be refused (one without a manifest still restores single projects). It SHALL remove each live project store that BACKUP does not have, which stays in the safety backup.
 
 #### Scenario: Full restore after a new project
 - **WHEN** project gamma was created after BACKUP was taken, and `dmem restore BACKUP` is run
@@ -121,6 +121,10 @@ A restore without `--project` SHALL make the live stores exactly BACKUP's set. A
 #### Scenario: Backup without a registry
 - **WHEN** BACKUP holds project stores but no registry, and `dmem restore BACKUP` is run
 - **THEN** it exits 1 saying it is not a full backup, and nothing is changed
+
+#### Scenario: Project made during a backup
+- **WHEN** a new project records its first decision after the backup listed the stores but before it copied the registry
+- **THEN** the backup holds that project's store, and a full restore from it brings the decision back
 
 #### Scenario: Backup missing a project store
 - **WHEN** one project store was deleted from BACKUP and `dmem restore BACKUP` is run

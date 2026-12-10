@@ -152,8 +152,16 @@ A decision SHALL be deprecable with an optional note, retractable after a confir
 - **THEN** nothing changes, and the page says links stay within one project
 
 ### Requirement: Changes made elsewhere
-A change from the page SHALL name the version of the decision it was made on. When the decision changed after that version, for example through a `dmem` command or an agent, the change SHALL be refused, the decision left as it is, and the page SHALL show the current record.
+A change from the page SHALL name the version of the decision it was made on. A version SHALL be opaque, SHALL be read together with the card it belongs to from one state of the store, SHALL change with every event that changes the decision, including a confirmation that supersedes it, and SHALL never repeat after a restore. When the decision changed after that version, for example through a `dmem` command or an agent, the change SHALL be refused, the decision left as it is, and the page SHALL show the current record.
 
 #### Scenario: Edited from the command line meanwhile
 - **WHEN** a record is open on the page, its why is changed with `dmem edit`, and the page then saves a new why
 - **THEN** the page's change is refused, the why from `dmem edit` stays, and the page shows it with a message
+
+#### Scenario: Replacement confirmed meanwhile
+- **WHEN** a record is open on the page, and an unreviewed decision that supersedes it is then confirmed
+- **THEN** a change to the open record is refused, and the page shows it as superseded
+
+#### Scenario: Restored and edited meanwhile
+- **WHEN** a record was changed on the page, the stores were then restored from an earlier backup, and the record was edited again with `dmem edit`
+- **THEN** a change made on the page's copy is refused

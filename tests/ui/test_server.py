@@ -50,14 +50,14 @@ class HostAndOriginTests(StoreCase):
     def test_cross_site_and_origin_less_writes_are_refused(self):
         for origin in ("https://other.example", None):
             with self.subTest(origin=origin):
-                response = post(client(), "/api/decisions/P-X/D-X/retract", {"version": 1}, origin=origin)
+                response = post(client(), "/api/decisions/P-X/D-X/retract", {"version": "1-x"}, origin=origin)
                 self.assertEqual(response.status_code, 403)
 
     def test_writes_are_post_only(self):
         self.assertEqual(client().get("/api/decisions/P-X/D-X/retract").status_code, 405)
 
     def test_write_from_the_page_passes_the_checks(self):
-        self.assertEqual(post(client(), "/api/decisions/P-X/D-X/retract", {"version": 1},
+        self.assertEqual(post(client(), "/api/decisions/P-X/D-X/retract", {"version": "1-x"},
                               origin=ORIGIN).status_code, 400)
 
 
