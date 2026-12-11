@@ -35,7 +35,7 @@ A decision SHALL be placed in a Context of its project. The Context is named by 
 - **THEN** it is in the Context `feature-x` of the current project, and that Context's `started_at` is the time of its first decision
 
 ### Requirement: Full-text search
-The database SHALL rank decisions by full-text relevance (BM25) over `title`, `problem` and `decision`, every search term matching as a prefix. Every statistic of the score (how many decisions, their average length, how many hold each term) SHALL come from the decisions the search may see, never from the whole database. SQLite FTS5 SHALL find the matching decisions; if FTS5 is missing from the running Python, they SHALL be matched without it, with the same scores, and status SHALL say so. No embedding model is needed.
+The database SHALL rank decisions by full-text relevance (BM25) over `title`, `problem` and `decision`, every search term matching as a prefix. SQLite FTS5 SHALL find the matching decisions; if FTS5 is missing from the running Python, they SHALL be matched without it, with the same scores, and status SHALL say so. No embedding model is needed.
 
 #### Scenario: Keyword query
 - **WHEN** a decision's title contains `refresh tokens` and `dmem recall --query "refresh token lifetime"` is run
@@ -44,6 +44,13 @@ The database SHALL rank decisions by full-text relevance (BM25) over `title`, `p
 #### Scenario: Same scores without FTS5
 - **WHEN** the same query is run with and without FTS5 over the same decisions
 - **THEN** both find the same decisions with the same scores
+
+### Requirement: Scores from the decisions the search may see
+Every statistic of a score (how many decisions, their average length, how many hold each term) SHALL come from the decisions the search may see, never from the whole database, so FTS5's own ranking SHALL NOT be used.
+
+#### Scenario: A large unrelated project
+- **WHEN** a project the search may not see holds many decisions using the search's words
+- **THEN** the scores are the same as without that project
 
 ### Requirement: Topic hierarchy traversal
 Looking up a topic SHALL include decisions about every topic below it through `PART_OF`, at any depth.

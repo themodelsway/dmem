@@ -14,11 +14,18 @@ The plugin SHALL ship two skills, `recall-decisions` and `capture-decision`, eac
 - **THEN** both `SKILL.md` files exist, and each has a `name` equal to its folder and a non-empty `description`
 
 ### Requirement: Shared preflight
-Every skill SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder and how to run `dmem` from the project folder. It SHALL also say to check `dmem status --setup` first and what to do for each answer: continue on `ok`, run `dmem init` and say so on `not-initialized`, run `dmem init` and name the project it printed on `no-workspace`, and tell the user and stop on `store-error` or when uv is missing. A line for the user SHALL say where the data is kept, never that it stays on the computer or is sent nowhere.
+Every skill SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder, how to run `dmem` from the project folder, and to check `dmem status --setup` first: continue on `ok`, run `dmem init` and say so on `not-initialized`, run `dmem init` and name the project it printed on `no-workspace`, and tell the user and stop on `store-error` or when uv is missing.
 
 #### Scenario: Copies drift
 - **WHEN** the preflight block in one skill differs from another's
 - **THEN** the test suite fails and names the block
+
+### Requirement: Where the data is kept, in the user's words
+The preflight's line for the user SHALL say where the decisions are kept, and SHALL NOT say that they stay on the computer or are sent nowhere.
+
+#### Scenario: A line that claims too much
+- **WHEN** a line the skills tell the agent to say claims that the data never leaves the computer
+- **THEN** the test suite fails and names the skill
 
 ### Requirement: Talking to the user
 Every skill SHALL carry the same block, between `<!-- shared:talking -->` and `<!-- /shared:talking -->`, telling the agent to speak in everyday words, to show the user no JSON, error text, file names, folder paths or internal terms (a decision id, and a command the user must run in their own terminal, are allowed), to ask one question at a time, and to say what will change before anything is deleted or replaced. It SHALL hold a table of the internal terms and the plain words to use instead.

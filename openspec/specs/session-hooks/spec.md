@@ -41,7 +41,7 @@ At session end, the hook SHALL append one JSON line to `harvest/queue.jsonl` in 
 - **THEN** the queue gains one line with that session's id and transcript path
 
 ### Requirement: Hooks never get in the way
-The hook script SHALL exit 0 in every case, SHALL NOT open the database, SHALL NOT run git or any other program, SHALL read only the cache files, its input and the folders' `.dmem` and `.git` entries (besides loading the plugin's own identity module), and SHALL finish within 100 ms on a cached data home, in a plain folder and in a git checkout. Every hook SHALL declare a timeout of at most 3 seconds, which every supported agent host accepts unchanged. It SHALL use only the Python standard library and run on Python 3.9 or newer.
+The hook script SHALL exit 0 in every case, SHALL NOT open the database, SHALL NOT run git or any other program, SHALL read only the cache files, its input and the folders' `.dmem` and `.git` entries (besides loading the plugin's own identity module), and SHALL finish within 100 ms on a cached data home, in a plain folder and in a git checkout. It SHALL use only the Python standard library and run on Python 3.9 or newer.
 
 #### Scenario: Broken input
 - **WHEN** the hook gets invalid JSON on stdin or the caches are missing
@@ -51,8 +51,15 @@ The hook script SHALL exit 0 in every case, SHALL NOT open the database, SHALL N
 - **WHEN** running git would fail and a session starts in a set-up checkout
 - **THEN** the brief is printed as usual
 
+### Requirement: Hook timeouts
+Every hook SHALL declare a timeout of at most 3 seconds, which every supported agent host accepts unchanged.
+
+#### Scenario: Hook manifest
+- **WHEN** the plugin's hook manifest is read
+- **THEN** every hook has a timeout of at most 3 seconds
+
 ### Requirement: Caches follow every session
-`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the database that session has open, and SHALL write each file under a temporary name and then rename it. The index SHALL carry the database's last event number, and a refresh SHALL NOT replace an index it can see is from a newer state. The caches are eventually consistent: two commands refreshing at the same moment can leave the older copy on disk (no lock is taken), and the next command in that project, or any command for the index, corrects it. Commands never read the caches, so their answers are always current. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches, and a prune, from the command line or the browser, SHALL refresh the brief of every project it removed decisions from. The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own decisions.
+`dmem` SHALL refresh the hook caches at the end of every read or write session, using only the database that session has open, and SHALL write each file under a temporary name and then rename it. A failure to write a cache SHALL NOT fail the command. `restore` and the full `rebuild` SHALL delete the caches, and a prune, from the command line or the browser, SHALL refresh the brief of every project it removed decisions from.
 
 #### Scenario: Record updates the brief
 - **WHEN** a decision is recorded in a project
@@ -61,6 +68,16 @@ The hook script SHALL exit 0 in every case, SHALL NOT open the database, SHALL N
 #### Scenario: Deleted from the browser
 - **WHEN** a decision is deleted permanently on the page and a session starts in its project right after
 - **THEN** the brief does not mention it
+
+### Requirement: Caches are eventually consistent
+The index SHALL carry the database's last event number, and a refresh SHALL NOT replace an index it can see is from a newer state. Two commands refreshing at the same moment can leave the older copy on disk (no lock is taken); the next command in that project, or any command for the index, corrects it. Commands SHALL never read the caches, so their answers are always current.
+
+#### Scenario: An older refresh finishes last
+- **WHEN** a refresh from an older state of the database finds an index written from a newer one
+- **THEN** it leaves that index in place
+
+### Requirement: Caches hold one project's data
+The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own decisions.
 
 #### Scenario: Private decisions stay out of other briefs
 - **WHEN** project B records a `project`-scope decision under `area-c`

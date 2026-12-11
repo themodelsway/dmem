@@ -139,6 +139,14 @@ class BackupTests(CliCase):
                 conn.close()
         self.assertIn("Backed up", out)
 
+    def test_backup_names_no_decision(self):
+        self.record(self.a, title="Alpha secret choice")
+        self.record(self.b, title="Beta secret choice")
+        code, out, err = self.dmem("backup")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("secret", out + err)
+        self.assertNotRegex(out + err, r"D-[0-9A-Z]{6}")
+
     def test_restore_one_project(self):
         first = self.record(self.a)
         self.record(self.b, title="Beta stays")

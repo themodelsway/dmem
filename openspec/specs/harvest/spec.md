@@ -7,7 +7,7 @@ Turn the decisions already made in a project (in agent transcripts and sessions,
 ## Requirements
 
 ### Requirement: Windows from the project's history
-`dmem harvest windows [--limit N]` SHALL return up to N (default 10) windows not yet done for the current project, oldest first, with the number remaining. Each window SHALL have an `id`, a `signal`, a `source` (`kind`, `ref`, `hash`), a time with its precision, and `text` of at most 1,500 characters. Window ids SHALL be the same on every run, and SHALL NOT depend on where the project's folder is: a conversation or memory file is named by its file name, a file in the project by its path inside the project.
+`dmem harvest windows [--limit N]` SHALL return up to N (default 10) windows not yet done for the current project, oldest first, with the number remaining. Each window SHALL have an `id`, a `signal`, a `source` (`kind`, `ref`, `hash`), a time with its precision, and `text` of at most 1,500 characters.
 
 #### Scenario: Question and answer in a transcript
 - **WHEN** a Claude Code transcript of this project has the agent asking a question with options and the user's answer
@@ -21,16 +21,19 @@ Turn the decisions already made in a project (in agent transcripts and sessions,
 - **WHEN** a transcript's working folder belongs to another project
 - **THEN** no window comes from it
 
+### Requirement: Stable window ids
+Window ids SHALL be the same on every run, and SHALL NOT depend on where the project's folder is: a conversation or memory file SHALL be named by its file name, a file in the project by its path inside the project.
+
+#### Scenario: Same ids after a move
+- **WHEN** the project's folder is moved and linked, and `harvest windows` runs in the new place
+- **THEN** the windows not yet done have the same ids as before the move
+
 ### Requirement: Source ownership
-A conversation SHALL be a source of the project only when the working folder it records is the project's by the project-identity rule (the nearest workspace whose settings the running process can open, bound to the project), so a nested workspace or checkout is another project. A recorded folder that no longer exists SHALL count only when it is one of the project's bound folders, or below one with no other git checkout in between; a folder bound to another project SHALL NOT count, because its history is that project's. An instruction file, design note or memory file that is a link leading outside its folder SHALL be left out. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership. An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders.
+A conversation SHALL be a source of the project only when the working folder it records is the project's by the project-identity rule (the nearest workspace whose settings the running process can open, bound to the project), so a nested workspace or checkout is another project. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership.
 
 #### Scenario: Same lossy folder name
 - **WHEN** two folders `a-b` and `a_b` exist, the first is a project, and Claude Code's folder for that name holds a transcript and memory of the second
 - **THEN** harvest in the first returns no window from them
-
-#### Scenario: Old folder now another repository's
-- **WHEN** project A moved away from a folder, and another repository has since been used as a project at that folder
-- **THEN** harvest in A returns no window from conversations at that folder
 
 #### Scenario: Nested repository
 - **WHEN** a transcript's working folder is a git checkout inside the project's folder
@@ -39,6 +42,16 @@ A conversation SHALL be a source of the project only when the working folder it 
 #### Scenario: Nested workspace without git
 - **WHEN** a transcript's working folder is another project's workspace inside the project's folder
 - **THEN** harvest in the outer project returns no window from it, and harvest in the inner one does
+
+### Requirement: Folders that no longer exist
+A recorded folder that no longer exists SHALL count only when it is one of the project's bound folders, or below one with no other git checkout in between. A folder bound to another project SHALL NOT count, because its history is that project's.
+
+#### Scenario: Old folder now another repository's
+- **WHEN** project A moved away from a folder, and another repository has since been used as a project at that folder
+- **THEN** harvest in A returns no window from conversations at that folder
+
+### Requirement: Memory folders and linked files
+An agent memory folder SHALL count only when its folder holds at least one transcript and every working folder its transcripts record is one of the project's folders. An instruction file, design note or memory file that is a link leading outside its folder SHALL be left out.
 
 #### Scenario: Linked file
 - **WHEN** the project's `AGENTS.md` is a link to a file outside the project
@@ -58,7 +71,7 @@ Windows SHALL come from:
 - **THEN** two windows with signal `design` and date 2026-01-02 come from it
 
 ### Requirement: Redaction
-Window text SHALL have private keys, common API key and token formats, password and secret assignments, email addresses, and long hex strings replaced by a redaction mark, and the home folder shown as `~`. An assignment SHALL be recognized with the field name quoted or not and with a prefix (`DB_PASSWORD`, `"client_secret"`), and its whole value SHALL be replaced, whether bare, quoted (several words, escaped quotes or line breaks) or a YAML block. Text SHALL be redacted whole before any part of it is cut for a window, so a cut never separates a value from the label that marks it.
+Window text SHALL have private keys, common API key and token formats, password and secret assignments, email addresses, and long hex strings replaced by a redaction mark, and the home folder shown as `~`. An assignment SHALL be recognized with the field name quoted or not and with a prefix (`DB_PASSWORD`, `"client_secret"`), and its whole value SHALL be replaced, whether bare, quoted (several words, escaped quotes or line breaks) or a YAML block.
 
 #### Scenario: Key in a transcript
 - **WHEN** a user message holds `api_key = sk-abcdefghijklmnopqrstuvwx`
@@ -67,6 +80,9 @@ Window text SHALL have private keys, common API key and token formats, password 
 #### Scenario: JSON value of several words
 - **WHEN** a message holds `{"password": "correct horse battery staple"}`
 - **THEN** no word of the value is in the window text
+
+### Requirement: Redact before cutting
+Text SHALL be redacted whole before any part of it is cut for a window, so a cut never separates a value from the label that marks it.
 
 #### Scenario: Secret across the cut
 - **WHEN** the agent's message before a user rule holds a quoted password longer than the part of the message a window keeps
@@ -80,15 +96,11 @@ Window text SHALL have private keys, common API key and token formats, password 
 - **THEN** scan reports 1 file and 3 windows for `claude-transcript`
 
 ### Requirement: Ingest
-`dmem harvest ingest FILE|-` SHALL take an object with `windows` (ids) and `drafts`. In one transaction it SHALL skip a draft whose source hash is already recorded in this project or repeated earlier in the batch, record the other drafts all or nothing as `unreviewed`, and mark the windows done. The response SHALL list under `undated` the recorded drafts that had no `decided_at` (they are dated at ingest time), with a `note` asking for the window's time. The done state SHALL be kept per project in the database. A done window SHALL NOT be returned again, also after the project's folder moved.
+`dmem harvest ingest FILE|-` SHALL take an object with `windows` (ids) and `drafts`. In one transaction it SHALL skip a draft whose source hash is already recorded in this project or repeated earlier in the batch, record the other drafts all or nothing as `unreviewed`, and mark the windows done. The done state SHALL be kept per project in the database. A done window SHALL NOT be returned again, also after the project's folder moved.
 
 #### Scenario: Window done
 - **WHEN** a batch of windows is ingested with one draft
 - **THEN** the draft is stored as unreviewed, and `harvest windows` no longer returns those windows
-
-#### Scenario: Draft without its time
-- **WHEN** a draft without `decided_at` is ingested
-- **THEN** it is recorded with the current time, named under `undated`, and the response's `note` asks for the window's time
 
 #### Scenario: Repeated source
 - **WHEN** a draft with the same source hash as a recorded decision is ingested
@@ -102,6 +114,13 @@ Window text SHALL have private keys, common API key and token formats, password 
 - **WHEN** an instruction-file window was ingested and the project's folder then moves and is linked
 - **THEN** `harvest windows` in the new folder does not return it again
 
+### Requirement: Drafts without their time
+The ingest response SHALL list under `undated` the recorded drafts that had no `decided_at`, which are dated at ingest time, with a `note` asking for the window's time.
+
+#### Scenario: Draft without its time
+- **WHEN** a draft without `decided_at` is ingested
+- **THEN** it is recorded with the current time, named under `undated`, and the response's `note` asks for the window's time
+
 ### Requirement: Unreviewed records change nothing in effect
 A `supersedes` link from an unreviewed decision SHALL be stored but SHALL NOT close its target until the decision is confirmed; confirming it SHALL then close the target at the link's time. Retracting the unreviewed decision SHALL leave the target in effect. Unreviewed decisions MAY enter the commons, marked unreviewed.
 
@@ -110,8 +129,15 @@ A `supersedes` link from an unreviewed decision SHALL be stored but SHALL NOT cl
 - **THEN** the confirmed decision is still `accepted`, and other projects see it as before
 
 ### Requirement: Harvest skill
-`harvest-decisions` SHALL tell the agent to run `dmem harvest scan` first. Before reading any window of a project for the first time, it SHALL ask the user, giving the count and the kinds of source, and go on only after a yes; later harvests in the project state the estimate in one line. It SHALL then extract drafts from batches of windows and ingest each batch with every window id it read. Finally it SHALL ask the user only about conflicts, unclear extractions and the first 10 decisions of a new project, using `dmem confirm` for those the user approves.
+`harvest-decisions` SHALL tell the agent to run `dmem harvest scan` first. Before reading any window of a project for the first time, it SHALL ask the user, giving the count and the kinds of source, and go on only after a yes; later harvests in the project state the estimate in one line. It SHALL then extract drafts from batches of windows and ingest each batch with every window id it read.
 
 #### Scenario: Skill text
 - **WHEN** the skill text is read
 - **THEN** it names `dmem harvest scan`, `dmem harvest windows`, `dmem harvest ingest -` and `dmem confirm`
+
+### Requirement: Review after a harvest
+After ingesting, `harvest-decisions` SHALL ask the user only about conflicts, unclear extractions and the first 10 decisions of a new project, using `dmem confirm` for those the user approves.
+
+#### Scenario: First harvest of a project
+- **WHEN** the first harvest of a project records more than 10 drafts with no conflict
+- **THEN** the agent asks the user about the first 10, and confirms only those the user approves

@@ -1,7 +1,9 @@
 """project-isolation spec: no private text crosses projects, and the command line sees only referred projects."""
 import json
+import os
 import random
 import shutil
+import unittest
 
 from tests.cli.support import CliCase
 from tests.support import refer
@@ -130,6 +132,19 @@ class ProjectCommandTests(CliCase):
         listed = {i["name"]: i for i in self.json_of("project", "list", "--cwd", self.a)["items"]}
         self.assertEqual(listed["beta"]["current_path"], str(self.b.resolve()))
         self.assertNotIn("beta-copy", json.dumps(listed))
+
+    @unittest.skipIf(os.name != "posix" or os.geteuid() == 0, "needs a user the file modes apply to")
+    def test_a_referred_folder_the_session_cannot_open_is_left_out(self):
+        refer(self.a, self.b)
+        self.record(self.b, title="Beta shared choice")
+        settings = self.b / ".dmem"
+        settings.chmod(0)
+        self.addCleanup(settings.chmod, 0o700)
+        out = self.json_of("recall", "--query", "choice", "--cwd", self.a)
+        self.assertNotIn("Beta shared choice", json.dumps(out))
+        self.assertEqual(out["referred_skipped"], [{"name": "beta", "reason": "folder not accessible from this session"}])
+        code, _, err = self.dmem("recall", "--refer-other-projects", "beta", "--cwd", self.a)
+        self.assertEqual(code, 1, err)
 
     def test_a_folder_that_is_no_project_gets_no_referrals_from_copied_settings(self):
         refer(self.a, self.b)

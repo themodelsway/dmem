@@ -40,7 +40,7 @@ A positional `-` SHALL mean "read from stdin". A command that writes a file SHAL
 - **THEN** the export is written to `out.jsonl`, and stdout holds only a short confirmation
 
 ### Requirement: JSON by default, text on request
-Commands that return decisions, projects or status SHALL print one JSON document by default, since the coding agent is the main reader. `--format text` SHALL print a compact form for people. Both forms SHALL carry the same items in the same order. Commands with a fixed output are the exceptions: `export` writes its chosen format (`jsonl`, `md`, `adr`), `status --setup` prints one word, `backup`, `restore`, `rebuild` and `init` print short confirmation lines, and `ui` prints one JSON line with the page address (`--format text`: the bare address).
+Commands that return decisions, projects or status SHALL print one JSON document by default, since the coding agent is the main reader. `--format text` SHALL print a compact form for people, with the same items in the same order. Commands with a fixed output keep it (Fixed outputs).
 
 #### Scenario: Default output
 - **WHEN** `dmem recall --topic area-a` is run with no `--format`
@@ -49,6 +49,13 @@ Commands that return decisions, projects or status SHALL print one JSON document
 #### Scenario: Text for people
 - **WHEN** `dmem recall --topic area-a --format text` is run
 - **THEN** stdout has one line per decision and no JSON
+
+### Requirement: Fixed outputs
+Some commands SHALL print a fixed form instead: `export` writes its chosen format (`jsonl`, `md`, `adr`), `status --setup` prints one word, `backup`, `restore`, `rebuild` and `init` print short confirmation lines, and `ui` prints one JSON line with the page address (`--format text`: the bare address).
+
+#### Scenario: Setup state
+- **WHEN** `dmem status --setup` is run in a set-up workspace
+- **THEN** stdout is the one word `ok`
 
 ### Requirement: Home folder hidden in output
 Paths printed by `dmem` SHALL show the user's home folder as `~`. Paths given by the user SHALL accept `~`.
@@ -65,11 +72,14 @@ Importing any `dmem` module SHALL NOT read or write files, open databases or sta
 - **THEN** the folder is still empty afterwards
 
 ### Requirement: Data home
-User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as one database file `dmem.sqlite`, `cache/`, `harvest/`, `backups/` and `config.json`. The only file written elsewhere is a workspace's own settings, `.dmem/config.toml` and `.dmem/.gitignore` in the workspace folder. Nothing SHALL be written inside the plugin folder. On Unix, every folder and file `dmem` and its hooks create SHALL be readable by the user only (folders 0700, files 0600), and `dmem init` SHALL set the data home and the database files to those modes when they are wider; on Windows, the user profile's own permissions apply.
+User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, laid out as one database file `dmem.sqlite`, `cache/`, `harvest/`, `backups/` and `config.json`. The only files written elsewhere SHALL be a workspace's own settings, `.dmem/config.toml` and `.dmem/.gitignore` in the workspace folder. Nothing SHALL be written inside the plugin folder.
 
 #### Scenario: Overridden home
 - **WHEN** `DMEM_HOME=/tmp/x dmem init` is run
 - **THEN** the database and config are created under `/tmp/x`, and nothing is created under `~/.dmem`
+
+### Requirement: Private file modes
+On Unix, every folder and file `dmem` and its hooks create SHALL be readable by the user only (folders 0700, files 0600), and `dmem init` SHALL set the data home and the database files to those modes when they are wider. On Windows, the user profile's own permissions apply.
 
 #### Scenario: Private under a permissive umask
 - **WHEN** `dmem init` runs with umask 022, or in a data home that is 0755 from an earlier version
@@ -105,11 +115,7 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 - **THEN** the backup completes, and the copy passes SQLite's integrity check
 
 ### Requirement: Restore
-`dmem restore BACKUP` SHALL check BACKUP's database (readable, a dmem database, not from a newer version), take a safety backup, and replace the whole database with BACKUP's. If the copy fails, it SHALL put the safety backup back and exit 1. `dmem restore BACKUP --project P` SHALL accept only the current project (a referred project is refused, pointing to its own folder and the browser), and SHALL replace only P's decision events and harvest progress with BACKUP's, in one transaction, then rebuild P's decisions; other projects and every folder binding stay as they are.
-
-#### Scenario: Restore one project
-- **WHEN** `dmem restore ~/.dmem/backups/20261201T090000Z --project alpha` is run in alpha's workspace
-- **THEN** a safety backup is taken first, alpha's decisions are as they were in the backup, and other projects and folder bindings are unchanged
+`dmem restore BACKUP` SHALL check BACKUP's database (readable, a dmem database, not from a newer version), take a safety backup, and replace the whole database with BACKUP's. If the copy fails, it SHALL put the safety backup back and exit 1.
 
 #### Scenario: Unknown or damaged backup
 - **WHEN** the named backup folder does not exist, or its file is damaged or not a dmem database
@@ -118,6 +124,13 @@ User data SHALL live under `~/.dmem`, or under `$DMEM_HOME` when that is set, la
 #### Scenario: Copy fails partway
 - **WHEN** the copy fails during `dmem restore BACKUP`
 - **THEN** the database is put back from the safety backup, and the command exits 1 naming that backup
+
+### Requirement: Restore one project
+`dmem restore BACKUP --project P` SHALL accept only the current project; a referred project is refused, pointing to its own folder and the browser. After the same checks and safety backup, it SHALL replace only P's decision events and harvest progress with BACKUP's, in one transaction, then rebuild P's decisions. Other projects and every folder binding SHALL stay as they are.
+
+#### Scenario: Restore one project
+- **WHEN** `dmem restore ~/.dmem/backups/20261201T090000Z --project alpha` is run in alpha's workspace
+- **THEN** a safety backup is taken first, alpha's decisions are as they were in the backup, and other projects and folder bindings are unchanged
 
 ### Requirement: Repository holds nothing personal
 Committed files SHALL NOT contain the contributor's home path, user name, email address or real decision data. A test SHALL fail if they do.

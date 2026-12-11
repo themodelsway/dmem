@@ -83,6 +83,22 @@ def anchors(page) -> set[str]:
     return {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-") for h in headings}
 
 
+class TrustBoundaryTests(unittest.TestCase):
+    """project-isolation spec: the docs say where output goes and that the hooks run under the host's permissions."""
+
+    def test_each_page_states_the_boundary(self):
+        for page in (REPO_ROOT / "README.md", PLUGIN_ROOT / "README.md", REPO_ROOT / "docs" / "manual.md"):
+            text = " ".join(page.read_text(encoding="utf-8").split())
+            with self.subTest(page=page.name):
+                self.assertIn("dmem sends nothing anywhere", text)
+                self.assertRegex(text, r"goes (in)?to the agent session")
+
+    def test_readme_names_the_hook_permissions_and_how_to_turn_them_off(self):
+        text = " ".join((REPO_ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("under its own hook permissions rather than the agent's sandbox", text)
+        self.assertIn('"disableAllHooks": true', text)
+
+
 class LinkTests(unittest.TestCase):
     def test_every_relative_link_and_anchor_resolves(self):
         broken = []

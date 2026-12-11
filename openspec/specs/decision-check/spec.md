@@ -22,15 +22,18 @@ Before a decision is recorded, show the earlier decisions closest to it, with th
 - **THEN** the number of decisions in the project is unchanged
 
 ### Requirement: Candidates
-Candidates SHALL be the accepted decisions with the same normalized problem statement as the draft (looked up directly, not through text search), plus those matching the draft's title, problem and decision text, plus those under any of the draft's topics. Decisions on the same problem SHALL come first, whatever their score, so `--budget` never drops one for a closer word match; then the current project's decisions before other projects'; then the score orders them, and ties go to the newer decision. Other projects' candidates come only from the referred projects (project-isolation).
-
-#### Scenario: Same problem under a small budget
-- **WHEN** the project has a decision on the draft's exact problem with few shared words, another project shares a decision with many shared words and topics, and `dmem check - --budget 1` runs
-- **THEN** the one item is the decision on the same problem
+Candidates SHALL be the accepted decisions with the same normalized problem statement as the draft (looked up directly, not through text search), plus those matching the draft's title, problem and decision text, plus those under any of the draft's topics. Other projects' candidates SHALL come only from the referred projects (project-isolation).
 
 #### Scenario: Topic only
 - **WHEN** a decision shares the draft's topic but no word
 - **THEN** it is listed with `text: 0` and a positive `topics`
+
+### Requirement: Candidate order
+Decisions on the same problem SHALL come first, whatever their score, so `--budget` never drops one for a closer word match; then the current project's decisions SHALL come before other projects'; then the score orders them, and ties go to the newer decision.
+
+#### Scenario: Same problem under a small budget
+- **WHEN** the project has a decision on the draft's exact problem with few shared words, another project shares a decision with many shared words and topics, and `dmem check - --budget 1` runs
+- **THEN** the one item is the decision on the same problem
 
 ### Requirement: Score
 The score SHALL be `0.45·text + 0.35·topics + 0.2·same_problem`, where:

@@ -110,11 +110,18 @@ A topic key with a parent, such as `area-a/item-a`, SHALL be shown as the broad 
 - **THEN** both decisions are listed
 
 ### Requirement: Labels
-Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent, approved" (an agent proposed, the user approved) or "Agent alone" (an agent decided without approval), and the agent's model when it is known. The record SHALL show "Approved by" as "User", "Not needed" (the user decided), "Not yet: awaiting review" (an unreviewed agent decision) or "No one" (an agent decision kept without approval). An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
+Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent, approved" (an agent proposed, the user approved) or "Agent alone" (an agent decided without approval), and the agent's model when it is known. An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
 
 #### Scenario: Agent proposal approved
 - **WHEN** a decision has `decided_by: agent/model-a-1.2` and `approved_by: user`
 - **THEN** its record shows decided by the agent with model-a-1.2, approved by User, and it passes the "Agent, approved" filter
+
+### Requirement: Approved by
+The record SHALL show "Approved by" as "User", "Not needed" (the user decided), "Not yet: awaiting review" (an unreviewed agent decision) or "No one" (an agent decision kept without approval).
+
+#### Scenario: Decided by the user
+- **WHEN** a decision has `decided_by: user`
+- **THEN** its record shows "Approved by" as "Not needed"
 
 ### Requirement: Concern overview
 A concern is a topic under `concern/`, such as `concern/cost`. The page SHALL offer a table of decision counts by concern and project, counted under the current filters except concern and project. Picking a cell, a row or a column SHALL filter the list. The table and the topic index SHALL be collapsible, and the page SHALL remember that choice in the browser.
@@ -153,7 +160,7 @@ Any editable field of a decision SHALL be changeable from its record. The change
 - **THEN** the title is unchanged and the page shows the length limit message
 
 ### Requirement: Lifecycle actions from the page
-A decision SHALL be deprecable with an optional note, retractable after a confirmation in the page's own dialog (which names the decision, says a retracted decision cannot be put back into effect, and keeps it by default, never the browser's own confirmation box), and linkable as superseding, depending on or reaffirming another decision of the same project. An unreviewed decision SHALL be confirmable. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
+A decision SHALL be deprecable with an optional note, retractable, and linkable as superseding, depending on or reaffirming another decision of the same project. An unreviewed decision SHALL be confirmable. Each action SHALL have the same effect as its `dmem` command. Who decided and who approved SHALL be shown as recorded and SHALL NOT be changeable from the page.
 
 #### Scenario: Supersede from the page
 - **WHEN** decision 9Q2M is marked on the page as superseding 7F3K of the same project
@@ -163,12 +170,22 @@ A decision SHALL be deprecable with an optional note, retractable after a confir
 - **WHEN** a decision of alpha is marked as superseding a decision of beta
 - **THEN** nothing changes, and the page says links stay within one project
 
+### Requirement: Retract after the page's own dialog
+Before retracting, the page SHALL ask in its own dialog, never the browser's confirmation box. The dialog SHALL name the decision, say that a retracted decision cannot be put back into effect, and keep it by default.
+
+#### Scenario: Retract dismissed
+- **WHEN** retract is chosen on a record and the dialog is answered with its default choice
+- **THEN** the decision is unchanged
+
 ### Requirement: Changes made elsewhere
-A change from the page SHALL name the version of the decision it was made on. A version SHALL be opaque, SHALL be read together with the card it belongs to from one state of the database, SHALL change with every event that changes the decision, including a confirmation that supersedes it, and SHALL never repeat after a restore. When the decision changed after that version, for example through a `dmem` command or an agent, the change SHALL be refused, the decision left as it is, and the page SHALL show the current record.
+A change from the page SHALL name the version of the decision it was made on. When the decision changed after that version, for example through a `dmem` command or an agent, the change SHALL be refused, the decision left as it is, and the page SHALL show the current record.
 
 #### Scenario: Edited from the command line meanwhile
 - **WHEN** a record is open on the page, its why is changed with `dmem edit`, and the page then saves a new why
 - **THEN** the page's change is refused, the why from `dmem edit` stays, and the page shows it with a message
+
+### Requirement: Decision versions
+A version SHALL be opaque, SHALL be read together with the card it belongs to from one state of the database, SHALL change with every event that changes the decision, including a confirmation that supersedes it, and SHALL never repeat after a restore.
 
 #### Scenario: Replacement confirmed meanwhile
 - **WHEN** a record is open on the page, and an unreviewed decision that supersedes it is then confirmed
@@ -179,15 +196,22 @@ A change from the page SHALL name the version of the decision it was made on. A 
 - **THEN** a change made on the page's copy is refused
 
 ### Requirement: Views
-The page SHALL offer three views, named in its navigation: "Decisions" (every decision, the filters and the concern overview), "To review" (the unreviewed decisions that are not retracted, with how many wait shown in the navigation) and "Clean up" (the decisions no longer in effect, which can also be limited to those decided before a date). Each view SHALL say in one line what it holds and what to do there. "To review" and "Clean up" SHALL let decisions be selected, with a choice to select every decision shown, and act only on selected decisions that the list still shows.
+The page SHALL offer three views, named in its navigation: "Decisions" (every decision, the filters and the concern overview), "To review" (the unreviewed decisions that are not retracted, with how many wait shown in the navigation) and "Clean up" (the decisions no longer in effect, which can also be limited to those decided before a date). Each view SHALL say in one line what it holds and what to do there.
 
 #### Scenario: Waiting for review
 - **WHEN** two decisions were stored as unreviewed and one of them is retracted
 - **THEN** "To review" lists the other one, and the navigation shows 1 next to it
 
+### Requirement: Acting on a selection
+"To review" and "Clean up" SHALL let decisions be selected, with a choice to select every decision shown, and SHALL act only on selected decisions that the list still shows. A decision the filters hide SHALL NOT stay open in the record.
+
 #### Scenario: Selection outside the filters
 - **WHEN** two decisions are selected in "Clean up" and a filter then hides one of them
 - **THEN** an action on the selection affects only the one still listed
+
+#### Scenario: Open record filtered out
+- **WHEN** a record is open and a filter then leaves no decision listed
+- **THEN** no record and none of its actions are shown
 
 ### Requirement: Review from the page
 A selected set of unreviewed decisions SHALL be confirmable or retractable in one action, each change made on the version the page showed, with the same effect as `dmem confirm` or `dmem retract`. The page SHALL report how many changed and name each one that did not, with why.
@@ -204,11 +228,14 @@ When "To review" or "Clean up" is empty because no decision at all is unreviewed
 - **THEN** the page says that all of them are still in effect and that replaced, deprecated or retracted decisions show up there
 
 ### Requirement: Delete permanently from the page
-A decision SHALL be deletable permanently from its record, and several from a selection in "Clean up". The page SHALL first ask, in a dialog that names every chosen decision with its project and status (in a list that scrolls), says which are still in effect, and says that the backup taken first, and any older backup or export, may still hold them; keeping them SHALL be the default. It SHALL then remove them as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
+A decision SHALL be deletable permanently from its record, and several from a selection in "Clean up". The page SHALL first ask in a dialog that names every chosen decision with its project and status (in a list that scrolls), says which are still in effect, and says that the backup taken first, and any older backup or export, may still hold them. Keeping them SHALL be the default.
 
 #### Scenario: Delete retracted decisions
 - **WHEN** two retracted decisions of different projects are selected in "Clean up" and deleted permanently
 - **THEN** neither can be found with `dmem show`, one backup folder was added, and the page names it as holding a copy (not as the only one)
+
+### Requirement: Deletion is all or nothing
+The page SHALL remove the chosen decisions as `dmem prune ID… --apply` does (curation), with one backup taken first for the whole choice, and SHALL name that backup. Every chosen decision, of every project, SHALL be removed in one transaction: when any of them changed after the page showed it, or cannot be removed, nothing SHALL be deleted.
 
 #### Scenario: Changed meanwhile
 - **WHEN** a decision is chosen for deletion on the page and edited with `dmem edit` before the deletion is confirmed

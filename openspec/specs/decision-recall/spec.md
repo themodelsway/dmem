@@ -67,23 +67,29 @@ A text listing line SHALL show the short id, the decision date at its precision,
 - **THEN** the history lists the recording and the edit, with the earlier and the new value
 
 ### Requirement: Recall filters
-`dmem recall` SHALL filter by any combination of `--project`, `--topic` (subtopics included), `--problem TEXT`, `--query TEXT`, `--since`/`--until` (date or year-month) and `--status` (`accepted` by default, `superseded`, `deprecated`, `retracted` or `any`). With no filter it SHALL list the current project's decisions. Every filter SHALL apply before any limit: with a text filter, the 200 best text matches are taken from the decisions that pass every other filter, each scored only against the decisions the command can see. Recall SHALL score at most the 10,000 newest text matches of each project (by decision time, then the later recorded); when a project had more, the response SHALL carry a `note` saying so. `dmem check` SHALL score every match.
+`dmem recall` SHALL filter by any combination of `--project`, `--topic` (subtopics included), `--problem TEXT`, `--query TEXT`, `--since`/`--until` (date or year-month) and `--status` (`accepted` by default, `superseded`, `deprecated`, `retracted` or `any`). With no filter it SHALL list the current project's decisions.
 
 #### Scenario: Topic and time
 - **WHEN** `dmem recall --topic area-a --since 2026-11` is run
 - **THEN** only accepted decisions about `area-a` or its subtopics, decided in or after November 2026, are listed, from this project and from the shared decisions of the referred projects
 
+#### Scenario: Month precision in a range
+- **WHEN** a decision has precision `month` for `2026-10`, and `--since 2026-10-15` is given
+- **THEN** it is included, because its month overlaps the range
+
+### Requirement: Filters before limits
+Every recall filter SHALL apply before any limit: with a text filter, the 200 best text matches SHALL be taken from the decisions that pass every other filter, each scored only against the decisions the command can see.
+
 #### Scenario: Weak text match that passes every filter
 - **WHEN** more than 200 decisions match `--query queue`, and the only one about `topic-z` matches it weakly
 - **THEN** `dmem recall --query queue --topic topic-z` lists that decision
 
+### Requirement: The newest matches are scored
+Recall SHALL score at most the 10,000 newest text matches of each project (by decision time, then the later recorded); when a project had more, the response SHALL carry a `note` saying so. `dmem check` SHALL score every match.
+
 #### Scenario: More text matches than the cap
 - **WHEN** a project has more than 10,000 decisions matching `--query queue`
 - **THEN** recall ranks only its 10,000 newest matches, and the response's `note` says the matches were cut to the newest and how to narrow the search
-
-#### Scenario: Month precision in a range
-- **WHEN** a decision has precision `month` for `2026-10`, and `--since 2026-10-15` is given
-- **THEN** it is included, because its month overlaps the range
 
 ### Requirement: Cross-project results are shared decisions of referred projects
 Items from other projects SHALL be only shareable `tech` decisions (project-isolation, What a command sees), and only from the projects the workspace refers to that pass the checks on that run (project-isolation, Referred projects). From inside project B, naming a referred project A with `--project` SHALL return only A's shared decisions; naming a project B does not refer to SHALL fail and point to `dmem ui`.
@@ -136,7 +142,7 @@ Listings SHALL return at most `--budget N` items (default 10) and accept `--page
 - **THEN** the trace names project A, without any context or thread name, and marks the item `other-project` with `direction_of_use`
 
 ### Requirement: Export
-`dmem export --format jsonl|md|adr` SHALL write the current project's decisions of every status, each marked. `jsonl` writes one object per decision, `md` one document, and `adr` one Markdown file per decision into the `-o` folder, with the sections Status, Context, Decision, Consequences and Alternatives considered. `--all` SHALL add the shared decisions of the referred projects visible on this run, and nothing of any other project (project-isolation, The command line stays within the settings).
+`dmem export --format jsonl|md|adr` SHALL write the current project's decisions of every status, each marked: `jsonl` one object per decision, `md` one document, and `adr` one Markdown file per decision into the `-o` folder, with the sections Status, Context, Decision, Consequences and Alternatives considered. `--all` SHALL add the shared decisions of the referred projects visible on this run, and nothing of any other project (project-isolation).
 
 #### Scenario: Export with the referred projects
 - **WHEN** `dmem export --all --format jsonl -o out.jsonl` runs in A, which refers to B, while C also exists

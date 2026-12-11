@@ -72,6 +72,8 @@ uv run pylint --rcfile .pylintrc plugins/dmem/src plugins/dmem/hooks
 openspec validate --all --strict
 ```
 
+`tests/ui/test_page_state.py` runs the browser's page script in Node.js; without `node` on the path it is skipped.
+
 - Every function is typed and documented, about 20 lines and 40 at most; records are `TypedDict`s or dataclasses;
   every text file is read and written as UTF-8.
 - A behavior change updates the matching spec and these docs in the same change. `tests/meta/test_docs.py` checks

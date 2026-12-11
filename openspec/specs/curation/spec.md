@@ -14,7 +14,7 @@ Keep the memory tidy and under the user's control: remove decisions permanently 
 - **THEN** both are listed, the output says it was a dry run, and both are still in the store
 
 ### Requirement: Prune apply
-With `--apply`, prune SHALL remove only decisions named by id, the ids the user approved from the dry run, each of which SHALL still match every filter given; with no id, or with an id that no longer matches, it SHALL exit 1 and change nothing. It SHALL take a backup, then, in one write transaction on the database (so no other session commits in between, and a failure changes nothing), check the selection again, remove their events and the links to them from the project's event log, append one `store.pruned` event with only the ids and filters, and rebuild the project's decisions. The pruned text SHALL NOT remain in the live database file. The output SHALL name the backup taken first as holding a copy, and say that older backups and exports may hold one too. The browser's delete permanently (decision-browser) SHALL remove decisions in this same way, for every project chosen in one transaction, so all of the choice goes or none.
+With `--apply`, prune SHALL remove only decisions named by id, the ids the user approved from the dry run, each of which SHALL still match every filter given; with no id, or with an id that no longer matches, it SHALL exit 1 and change nothing. The output SHALL name the backup taken first as holding a copy, and say that older backups and exports may hold one too.
 
 #### Scenario: Decision retracted after the dry run
 - **WHEN** the dry run of `--status retracted` lists D1, the user approves it, D2 is retracted next, and `dmem prune D1 --status retracted --apply` runs
@@ -23,6 +23,9 @@ With `--apply`, prune SHALL remove only decisions named by id, the ids the user 
 #### Scenario: Apply without ids
 - **WHEN** `dmem prune --status retracted --apply` runs
 - **THEN** nothing changes, the exit status is 1, and stderr asks for the ids from the dry run
+
+### Requirement: Prune in one transaction
+Prune SHALL take a backup, then, in one write transaction (so no other session commits in between, and a failure changes nothing), check the selection again, remove the decisions' events and the links to them from the project's event log, append one `store.pruned` event with only the ids and filters, and rebuild the project's decisions. The pruned text SHALL NOT remain in the live database file. The browser's delete permanently SHALL work the same way.
 
 #### Scenario: Write during a prune
 - **WHEN** another session records a decision while a prune runs

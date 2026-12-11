@@ -212,6 +212,18 @@ class ProgressTests(HarvestCase):
             self.json_of("project", "link", self.a, "--cwd", moved)
         self.assertEqual(self.windows(moved)["windows"], [])
 
+    def test_windows_keep_their_ids_after_a_move(self):
+        (self.a / "AGENTS.md").write_text("# Rules\n\n## Sync\nUse option A for sync; option B needs a server.\n",
+                                          encoding="utf-8")
+        self.record(self.a)
+        before = [w["id"] for w in self.windows(self.a)["windows"]]
+        moved = self.a.parent / "alpha-moved"
+        self.a.rename(moved)
+        with mock.patch("dmem.cli.project.confirm_in_terminal", return_value=True):  # the user confirms
+            self.json_of("project", "link", self.a, "--cwd", moved)
+        self.assertTrue(before)
+        self.assertEqual([w["id"] for w in self.windows(moved)["windows"]], before)
+
 
 class PendingSupersedeTests(HarvestCase):
     def ingest_superseding(self, target_id):
