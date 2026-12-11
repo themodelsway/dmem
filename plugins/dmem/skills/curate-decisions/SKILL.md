@@ -17,11 +17,11 @@ removes permanently and is for content the user does not want kept at all.
 - First run `dmem status --setup`. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
-    > I set up the decision memory on this computer; it is stored only here, and it sends nothing anywhere itself.
+    > I set up the decision memory; decisions are kept in a data folder on this computer.
   - `no-workspace`: run `dmem init` (it binds this folder to its project and writes `.dmem/config.toml`, never
     committed), then tell the user in one line, with the project it printed:
-    > I set up this workspace's decision memory as project <name>. It sees no other project until you add one to
-    > this workspace's settings.
+    > I set up this folder's decision memory as project <name>. It looks at other projects only when its settings
+    > name them.
 
     To change it, edit `[referred-projects]` in `.dmem/config.toml`.
   - `store-error`: stop using the memory for this session and tell the user:
@@ -30,6 +30,28 @@ removes permanently and is for content the user does not want kept at all.
   > The decision memory needs the uv tool, which is not installed.
 - Output is JSON. Never print the user's home folder in full.
 <!-- /shared:preflight -->
+
+<!-- shared:talking -->
+## Talking to the user
+
+Everything the user reads is in everyday words. Lines that start with `>` are what to say: reword them lightly if you
+like, but keep the meaning and the plain wording. Never show the user JSON, error text, file names or folder paths,
+or the internal words below; a decision id (such as D-7F3K) is fine, and so is a command the user must run in their
+own terminal. Ask one question at a time, and say what will change before anything is deleted or replaced. When
+something fails, say in plain words what went wrong and what to do next.
+
+| Internal term | Say instead |
+|---|---|
+| scope `tech`, scope `project` | a technology decision, a decision about this project |
+| referred project | another project this one looks at |
+| workspace, binding | this project folder |
+| window, signal, source | a moment in the project's history |
+| unreviewed, confirmed | not checked yet, checked |
+| superseded, deprecated, retracted | replaced, no longer applies, withdrawn |
+| prune | delete permanently |
+| sharing `tech`, sharing `none` | shares its technology decisions, shares nothing |
+| event, store, cache | (do not name them) |
+<!-- /shared:talking -->
 
 ## Review unreviewed decisions
 

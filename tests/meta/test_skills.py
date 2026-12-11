@@ -36,7 +36,7 @@ def agent_words(text: str) -> list[str]:
 
 
 class SkillFileTests(unittest.TestCase):
-    def test_exactly_the_two_skills_ship_in_the_plugin(self):
+    def test_exactly_the_four_skills_ship_in_the_plugin(self):
         found = sorted(p.name for p in (PLUGIN_ROOT / "skills").iterdir() if p.is_dir())
         self.assertEqual(found, sorted(SKILLS))
         self.assertFalse((REPO_ROOT / "skills").exists())
@@ -47,10 +47,18 @@ class SkillFileTests(unittest.TestCase):
             self.assertEqual(meta.get("name"), name)
             self.assertGreater(len(meta.get("description", "")), 80, name)
 
-    def test_preflight_is_the_same_in_every_skill(self):
-        blocks = [shared_blocks(skill_text(name)).get("preflight") for name in SKILLS]
-        self.assertIsNotNone(blocks[0])
-        self.assertTrue(all(b == blocks[0] for b in blocks), "the shared:preflight blocks differ: " + ", ".join(SKILLS))
+    def test_shared_blocks_are_the_same_in_every_skill(self):
+        for block in ("preflight", "talking"):
+            found = [shared_blocks(skill_text(name)).get(block) for name in SKILLS]
+            with self.subTest(block=block):
+                self.assertIsNotNone(found[0])
+                self.assertTrue(all(b == found[0] for b in found), f"the shared:{block} blocks differ")
+
+    def test_no_line_for_the_user_claims_the_data_never_leaves(self):
+        for name in SKILLS:
+            for line in skill_text(name).splitlines():
+                if line.lstrip().startswith(">"):
+                    self.assertNotRegex(line.lower(), r"only here|stays on|never leaves|sends nothing", name)
 
     def test_preflight_covers_every_setup_answer(self):
         block = shared_blocks(skill_text(SKILLS[0]))["preflight"]

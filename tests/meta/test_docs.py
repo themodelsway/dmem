@@ -56,6 +56,48 @@ def check(words: list[str]) -> str | None:
     return None
 
 
+MANUAL = [REPO_ROOT / "docs" / "manual.md", *sorted((REPO_ROOT / "docs" / "guides").glob("*.md"))]
+
+
+class ManualTests(unittest.TestCase):
+    """The manual pages name every command, subcommand and option the parser defines."""
+
+    def test_every_command_and_option_is_documented(self):
+        manual = "\n".join(page.read_text(encoding="utf-8") for page in MANUAL)
+        missing = []
+        for path, parser in parsers(cli.build_parser()):
+            if f"`{path}" not in manual:
+                missing.append(path)
+            missing += [f"{path} {o}" for o in options(parser) if o not in ("-h", "--help") and o not in manual]
+        self.assertEqual(missing, [], "add these to docs/manual.md or docs/guides/")
+
+    def test_every_guide_is_listed_in_the_manual(self):
+        manual = (REPO_ROOT / "docs" / "manual.md").read_text(encoding="utf-8")
+        for guide in MANUAL[1:]:
+            self.assertIn(f"guides/{guide.name}", manual)
+
+
+def anchors(page) -> set[str]:
+    """The heading anchors of a Markdown page, as GitHub makes them."""
+    headings = re.findall(r"^#+ (.+)$", page.read_text(encoding="utf-8"), re.M)
+    return {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-") for h in headings}
+
+
+class LinkTests(unittest.TestCase):
+    def test_every_relative_link_and_anchor_resolves(self):
+        broken = []
+        for page in [REPO_ROOT / "README.md", PLUGIN_ROOT / "README.md", *(REPO_ROOT / "docs").rglob("*.md")]:
+            text = re.sub(r"```.*?```", "", page.read_text(encoding="utf-8"), flags=re.S)
+            for target in re.findall(r"\]\(([^)\s]+)\)", text):
+                if target.startswith("http"):
+                    continue
+                path, _, anchor = target.partition("#")
+                dest = (page.parent / path).resolve() if path else page
+                if not dest.exists() or (anchor and dest.suffix == ".md" and anchor not in anchors(dest)):
+                    broken.append(f"{page.name}: {target}")
+        self.assertEqual(broken, [])
+
+
 class WrittenCommandTests(unittest.TestCase):
     def test_every_written_command_exists(self):
         found = 0

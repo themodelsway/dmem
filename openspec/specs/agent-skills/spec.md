@@ -14,11 +14,18 @@ The plugin SHALL ship two skills, `recall-decisions` and `capture-decision`, eac
 - **THEN** both `SKILL.md` files exist, and each has a `name` equal to its folder and a non-empty `description`
 
 ### Requirement: Shared preflight
-Both skills SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder and how to run `dmem` from the project folder. It SHALL also say to check `dmem status --setup` first and what to do for each answer: continue on `ok`, run `dmem init` and say so on `not-initialized`, run `dmem init` and name the referred projects it printed on `no-workspace`, and tell the user and stop on `store-error` or when uv is missing.
+Every skill SHALL carry the same preflight block, between `<!-- shared:preflight -->` and `<!-- /shared:preflight -->`. It SHALL tell the agent how to find the plugin folder from the skill's own folder and how to run `dmem` from the project folder. It SHALL also say to check `dmem status --setup` first and what to do for each answer: continue on `ok`, run `dmem init` and say so on `not-initialized`, run `dmem init` and name the project it printed on `no-workspace`, and tell the user and stop on `store-error` or when uv is missing. A line for the user SHALL say where the data is kept, never that it stays on the computer or is sent nowhere.
 
 #### Scenario: Copies drift
-- **WHEN** the preflight block in one skill differs from the other
-- **THEN** the test suite fails and names both files
+- **WHEN** the preflight block in one skill differs from another's
+- **THEN** the test suite fails and names the block
+
+### Requirement: Talking to the user
+Every skill SHALL carry the same block, between `<!-- shared:talking -->` and `<!-- /shared:talking -->`, telling the agent to speak in everyday words, to show the user no JSON, error text, file names, folder paths or internal terms (a decision id, and a command the user must run in their own terminal, are allowed), to ask one question at a time, and to say what will change before anything is deleted or replaced. It SHALL hold a table of the internal terms and the plain words to use instead.
+
+#### Scenario: Plain words
+- **WHEN** a skill's lines for the user are read
+- **THEN** none holds a command, a file name or a path, and none claims the data never leaves the computer
 
 ### Requirement: Recall before deciding
 `recall-decisions` SHALL tell the agent to do four things:

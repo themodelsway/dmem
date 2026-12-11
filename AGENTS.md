@@ -12,6 +12,9 @@ A local, per-project memory of the decisions made with a coding agent (command `
 ## Where to start
 - The plugin is the `plugins/dmem/` folder: the `dmem` command (`src/`, `pyproject.toml`, `.python-version`), both manifests, and later the skills, hooks and installers. The marketplace catalogs (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`) stay at the repository root, are named `themodelsway` (the publisher's marketplace, shared with its other plugins) and list the plugin `dmem` with `./plugins/dmem` as the source. Everything else at the root (the uv workspace `pyproject.toml`, `uv.lock`, a `.python-version` equal to the plugin's, tests, docs, `openspec/`, `review/`, `tools/`) is for contributors and must not move into the plugin; `tests/meta/test_plugin.py` enforces this.
 - Run the command as `uv run dmem ...` from the repository root (`uv sync` installs the workspace).
+- User docs follow JobKit's layout: `README.md` (install, troubleshooting, privacy), `docs/manual.md` (every command and
+  option; `tests/meta/test_docs.py` fails on a missing one), `docs/guides/<skill>.md`, `docs/explore.md`,
+  `docs/references/data-structures.md` and `docs/contributing.md`. A command or option change updates them.
 
 ## Code conventions
 - Code is the `dmem` package in `plugins/dmem/src/dmem/`. Import siblings as `from dmem import stores`; never edit `sys.path`. There is one console command, `dmem`; each subcommand group is a module in `dmem/cli/`.
