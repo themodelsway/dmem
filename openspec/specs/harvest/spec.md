@@ -80,11 +80,15 @@ Window text SHALL have private keys, common API key and token formats, password 
 - **THEN** scan reports 1 file and 3 windows for `claude-transcript`
 
 ### Requirement: Ingest
-`dmem harvest ingest FILE|-` SHALL take an object with `windows` (ids) and `drafts`. In one transaction it SHALL skip a draft whose source hash is already recorded in this project or repeated earlier in the batch, record the other drafts all or nothing as `unreviewed`, and mark the windows done. The done state SHALL be kept per project in the database. A done window SHALL NOT be returned again, also after the project's folder moved.
+`dmem harvest ingest FILE|-` SHALL take an object with `windows` (ids) and `drafts`. In one transaction it SHALL skip a draft whose source hash is already recorded in this project or repeated earlier in the batch, record the other drafts all or nothing as `unreviewed`, and mark the windows done. The response SHALL list under `undated` the recorded drafts that had no `decided_at` (they are dated at ingest time), with a `note` asking for the window's time. The done state SHALL be kept per project in the database. A done window SHALL NOT be returned again, also after the project's folder moved.
 
 #### Scenario: Window done
 - **WHEN** a batch of windows is ingested with one draft
 - **THEN** the draft is stored as unreviewed, and `harvest windows` no longer returns those windows
+
+#### Scenario: Draft without its time
+- **WHEN** a draft without `decided_at` is ingested
+- **THEN** it is recorded with the current time, named under `undated`, and the response's `note` asks for the window's time
 
 #### Scenario: Repeated source
 - **WHEN** a draft with the same source hash as a recorded decision is ingested

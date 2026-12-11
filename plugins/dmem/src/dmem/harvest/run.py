@@ -110,7 +110,8 @@ def next_windows(cwd: Path, limit: int) -> tuple[dict[str, Any] | None, list[dic
 
 def ingest(cwd: Path, raw: Any) -> dict[str, Any]:
     """In one transaction: skip drafts whose source is already recorded (or repeated in the batch), record the rest
-    as unreviewed (all or nothing), and mark the windows done.
+    as unreviewed (all or nothing), and mark the windows done. `undated` names the recorded drafts that had no
+    `decided_at` and so are dated now.
 
     Raises:
         ToolError: the input is not {"windows": [...], "drafts": [...]}, or a draft is invalid (nothing is stored).
@@ -120,6 +121,7 @@ def ingest(cwd: Path, raw: Any) -> dict[str, Any]:
         raise ToolError('ingest needs {"windows": [window ids], "drafts": [decision drafts]}')
     window_ids = [str(w) for w in raw.get("windows", [])]
     repeats: list[str] = []
+    undated = [str(d.get("title")) for d in raw.get("drafts", []) if isinstance(d, dict) and not d.get("decided_at")]
 
     def before(store: Store, project_id: str, drafts: list[Any]) -> list[Any]:
         known = ledger.source_hashes(store.conn, project_id)
@@ -137,4 +139,5 @@ def ingest(cwd: Path, raw: Any) -> dict[str, Any]:
         return fresh
 
     stored = operations.record(cwd, raw.get("drafts", []), review="unreviewed", before=before, allow_empty=True)
-    return {"recorded": [s["id"] for s in stored], "repeats": repeats}
+    return {"recorded": [s["id"] for s in stored], "repeats": repeats,
+            "undated": [t for t in undated if t not in repeats]}

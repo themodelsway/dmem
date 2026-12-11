@@ -65,15 +65,19 @@ def cmd_recall(args: argparse.Namespace) -> None:
     """Ranked decisions by project, topic, problem, text, time or status."""
     filters = search.Filters(query=args.query, problem=args.problem, topic=args.topic,
                              since=period(args.since, "--since"), until=period(args.until, "--until"),
-                             as_of=period(args.as_of, "--as-of"), status=args.status, review=args.review)
+                             as_of=period(args.as_of, "--as-of"), status=args.status, review=args.review,
+                             recent=search.RECENT_LIMIT)
+    capped: set[str] = set()
     with queries.reading(shared.folder(args), refer=shared.refer(args)) as view:
-        rows = queries.recall_rows(view, filters, args.project)
+        rows = queries.recall_rows(view, filters, args.project, capped)
         start = (args.page - 1) * args.budget
         page = rows[start:start + args.budget]
         remaining = max(0, len(rows) - start - len(page))
         response = skipped(render.envelope("recall", view.project, queries.to_items(view, page),
                                            next_page(args) if remaining else None), view)
     response["remaining"] = remaining
+    if capped:
+        response["note"] = render.RECENT_NOTE.format(limit=search.RECENT_LIMIT)
     shared.show(response, args.format)
 
 

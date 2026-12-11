@@ -118,15 +118,34 @@ class OtherProjectsTests(StoreCase):
         self.assertEqual(self.snapshot(), before)
 
 
-class SkipCommonTermsTests(unittest.TestCase):
-    def test_a_term_in_more_than_half_the_rows_is_dropped_while_a_rarer_one_is_left(self):
-        rows = search.SKIP_FROM
-        common = search.Stats(rows, 10.0, {"token": rows // 2 + 1, "queue": 3, "lifetime": 0})
-        self.assertEqual(search.kept_terms(common), ["queue"])
-        alone = search.Stats(rows, 10.0, {"token": rows})
-        self.assertEqual(search.kept_terms(alone), ["token"])
-        small = search.Stats(rows - 1, 10.0, {"token": rows - 1, "queue": 3})
-        self.assertEqual(search.kept_terms(small), ["token", "queue"])
+class RecentCapTests(StoreCase):
+    """Recall scores only the newest `recent` text matches of each project, and says which projects had more."""
+
+    def setUp(self):
+        super().setUp()
+        for folder, name in ((self.a, "Alpha"), (self.b, "Beta")):
+            operations.record(folder, [sample_draft(title=f"{name} queue {day}", decided_at=f"2026-11-{day:02d}")
+                                       for day in (1, 2, 3, 4, 5)])
+        self.alpha, self.beta = project_id(self.a), project_id(self.b)
+
+    def titles(self, scope, recent, capped):
+        with stores.opened() as store:
+            rows = search.candidates(store.conn, scope, search.Filters(query="queue", recent=recent), capped)
+        return sorted(r["title"] for r in rows)
+
+    def test_only_the_newest_matches_of_each_project_are_scored(self):
+        for fts in (True, False):
+            with self.subTest(fts=fts), mock.patch.object(search, "has_fts", return_value=fts):
+                capped: set[str] = set()
+                found = self.titles(Scope(own=(self.alpha,), shared=(self.beta,)), 2, capped)
+                self.assertEqual(found, ["Alpha queue 4", "Alpha queue 5", "Beta queue 4", "Beta queue 5"])
+                self.assertEqual(capped, {self.alpha, self.beta})
+
+    def test_without_a_cap_or_under_it_every_match_counts(self):
+        capped: set[str] = set()
+        self.assertEqual(len(self.titles(Scope(own=(self.alpha,)), None, capped)), 5)
+        self.assertEqual(len(self.titles(Scope(own=(self.alpha,)), 5, capped)), 5)
+        self.assertEqual(capped, set())
 
 
 class SpeedTests(StoreCase):

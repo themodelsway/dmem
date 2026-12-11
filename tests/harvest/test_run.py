@@ -2,6 +2,8 @@
 import json
 from unittest import mock
 
+from dmem import render
+
 from tests.harvest.support import HarvestCase, ask_and_answer, claude_record, write_lines
 from tests.support import git_checkout, needs_git, refer, sample_draft
 
@@ -151,7 +153,8 @@ class ScanAndIngestTests(HarvestCase):
         out = self.json_of("harvest", "ingest", "-", "--cwd", self.a,
                            stdin=json.dumps({"windows": [found["id"]], "drafts": [draft]}))
         (item,) = out["items"]
-        self.assertEqual((item["review"], out["windows_done"]), ("unreviewed", 1))
+        self.assertEqual((item["review"], out["windows_done"], out["undated"]), ("unreviewed", 1, []))
+        self.assertNotIn("note", out)
         self.assertEqual(self.windows(self.a)["windows"], [])
         self.assertEqual(self.json_of("harvest", "scan", "--cwd", self.a)["sources"], [])
 
@@ -162,6 +165,14 @@ class ScanAndIngestTests(HarvestCase):
         self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=payload)
         out = self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=payload)
         self.assertEqual((out["items"], out["repeats"]), ([], ["Option A for sync"]))
+
+    def test_a_draft_without_its_windows_time_is_named(self):
+        self.transcript(self.a, ask_and_answer(self.a))
+        (found,) = self.windows(self.a)["windows"]
+        out = self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=json.dumps(
+            {"windows": [found["id"]], "drafts": [sample_draft(source=found["source"])]}))
+        self.assertEqual(out["undated"], ["Option A for sync"])
+        self.assertEqual(out["note"], render.UNDATED_NOTE.format(count=1))
 
     def test_window_with_no_decision_is_just_marked_done(self):
         self.transcript(self.a, ask_and_answer(self.a))

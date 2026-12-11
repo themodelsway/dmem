@@ -62,7 +62,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
 - `dmem recall --topic area-a --since 2026-11` filters by topic (topics below it included) and time; also `--until`,
   `--query TEXT`, `--problem TEXT`, `--status accepted|superseded|deprecated|retracted|any`, `--project P`.
   Filters combine. With `--query` or `--problem`, the 200 best text matches are taken from the decisions that
-  pass every other filter; scores count only the decisions this command can see, so other projects never change them.
+  pass every other filter; scores count only the decisions this command can see, so other projects never change them. Recall scores at most
+  the 10,000 newest text matches of each project and adds a `note` when a project had more; `dmem check` scores all.
 - `dmem recall --review unreviewed` lists the decisions still to review (also `--review confirmed`).
 - `dmem recall --as-of 2026-03-15` shows the decisions that were in effect on that date.
 - `dmem recall --topic area-a/item-a --page 2` shows the next page; `--budget 20` changes the page size.
@@ -134,7 +135,8 @@ cuts them into windows; the agent (with the `harvest-decisions` skill) decides w
   and the home folder is shown as `~`).
 - `dmem harvest ingest -` takes `{"windows": [ids read], "drafts": [decision drafts]}`: it records the drafts as
   unreviewed (all or nothing), skips a draft whose `source.hash` is already recorded (listed under `repeats`), and
-  marks the windows done so they are not handed out again.
+  marks the windows done so they are not handed out again. A draft without `decided_at` is dated now and listed
+  under `undated`, with a note: give each draft its window's `at` and `precision`.
 - Ingest checks repeats, records the drafts and marks the windows done in one transaction, so two drafts with one
   source store one, and a retried or concurrent ingest never records a window twice.
 - Sources, only those of the current project: Claude Code transcripts (under `CLAUDE_CONFIG_DIR`, default

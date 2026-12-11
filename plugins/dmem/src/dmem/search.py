@@ -23,7 +23,7 @@ from dmem.ledger import Scope
 TEXT_LIMIT: Final[int] = 200
 FTS: Final[str] = "decisions_fts"
 K1, B = 1.2, 0.75
-SKIP_FROM: Final[int] = 1000   # visible rows from which a term held by more than half of them is not scored
+RECENT_LIMIT: Final[int] = 10_000   # recall scores at most this many text matches per project, the newest
 
 
 def terms(text: str) -> list[str]:
@@ -46,6 +46,7 @@ def has_fts(conn: sqlite3.Connection) -> bool:
 
 
 Where = tuple[list[str], list[Any]]   # SQL conditions on `decisions t`, and their parameters
+ROW: Final[str] = "t.id, t.title, t.problem, t.decision, t.project_id, t.decided_start, t.rid"
 
 
 @dataclass(frozen=True)
@@ -71,16 +72,6 @@ def _visible(conn: sqlite3.Connection, scope: Scope, column: str | None) -> tupl
     return int(count), float(average or 0.0) or 1.0
 
 
-def kept_terms(stats: Stats) -> list[str]:
-    """The terms worth scoring. In a scope of `SKIP_FROM` rows or more, a term held by more than half the rows is
-    dropped while a rarer term is left, which bounds the work (such a term barely changes the order)."""
-    found = [t for t, n in stats.holding.items() if n]
-    if stats.rows < SKIP_FROM:
-        return found
-    rare = [t for t in found if stats.holding[t] * 2 <= stats.rows]
-    return rare or found
-
-
 def _bm25(docs: dict[str, list[str]], kept: list[str], stats: Stats) -> dict[str, float]:
     """{id: BM25 score} of each document (its words) for the kept terms, every term a prefix."""
     scores: dict[str, float] = {}
@@ -96,7 +87,7 @@ def _bm25(docs: dict[str, list[str]], kept: list[str], stats: Stats) -> dict[str
 
 
 def _words(row: sqlite3.Row | tuple[Any, ...], column: str | None) -> list[str]:
-    """The words of a row's searched columns: (id, title, problem, decision)."""
+    """The words of a row's searched columns (`ROW`: id, title, problem, decision, ...)."""
     return ledger.words(row[2] if column else " ".join(c or "" for c in row[1:4]))
 
 
@@ -112,47 +103,66 @@ def _fts_matches(conn: sqlite3.Connection, scope: Scope, query: str, select: str
 
 
 def _fts_scores(conn: sqlite3.Connection, scope: Scope, wanted: list[str], column: str | None,
-                where: Where | None) -> dict[str, float]:
+                where: Where | None, recent: int | None, capped: set[str]) -> dict[str, float]:
     """Scores with FTS5 finding the matches: per term, the visible rows holding it; then the matching rows that pass
     `where`, split into words here."""
     holding = {t: _fts_matches(conn, scope, str(fts_query(t, column)), "COUNT(*)")[0][0] for t in wanted}
     stats = Stats(*_visible(conn, scope, column), holding)
-    kept = kept_terms(stats)
+    kept = [t for t, n in holding.items() if n]
     if not kept:
         return {}
-    rows = _fts_matches(conn, scope, str(fts_query(" ".join(kept), column)), "t.id, t.title, t.problem, t.decision",
-                        where)
-    return _bm25({row[0]: _words(row, column) for row in rows}, kept, stats)
+    rows = _fts_matches(conn, scope, str(fts_query(" ".join(kept), column)), ROW, where)
+    return _bm25({row[0]: _words(row, column) for row in _newest(rows, recent, capped)}, kept, stats)
 
 
 def _plain_scores(conn: sqlite3.Connection, scope: Scope, wanted: list[str], column: str | None,
-                  where: Where | None) -> dict[str, float]:
+                  where: Where | None, recent: int | None, capped: set[str]) -> dict[str, float]:
     """Scores without FTS5: every visible row split into words here (same statistics, same prefix rule)."""
     where_scope, params = scope.clause()
-    docs = {row[0]: _words(row, column) for row in conn.execute(
-        f"SELECT t.id, t.title, t.problem, t.decision FROM decisions t WHERE {where_scope}", params)}
+    rows = conn.execute(f"SELECT {ROW} FROM decisions t WHERE {where_scope}", params).fetchall()
+    docs = {row[0]: _words(row, column) for row in rows}
     holding = {t: sum(1 for d in docs.values() if any(w.startswith(t) for w in d)) for t in wanted}
     stats = Stats(*_visible(conn, scope, column), holding)
-    kept = kept_terms(stats)
+    kept = [t for t, n in holding.items() if n]
     clauses, extra = where or ([], [])
     passing = {row[0] for row in conn.execute(
         f"SELECT t.id FROM decisions t WHERE {' AND '.join([where_scope, *clauses])}", [*params, *extra])}
-    matched = {i: d for i, d in docs.items() if i in passing and any(w.startswith(t) for t in kept for w in d)}
-    return _bm25(matched, kept, stats)
+    matched = [r for r in rows if r[0] in passing and any(w.startswith(t) for t in kept for w in docs[r[0]])]
+    return _bm25({row[0]: docs[row[0]] for row in _newest(matched, recent, capped)}, kept, stats)
 
 
-def text_scores(conn: sqlite3.Connection, scope: Scope, text: str, column: str | None = None,
-                where: Where | None = None) -> dict[str, float]:
+def _newest(rows: list[Any], recent: int | None, capped: set[str]) -> list[Any]:
+    """The rows (`ROW` columns) cut to the `recent` newest of each project (by decision time, then the later
+    recorded), adding to `capped` each project that had more; all of them when `recent` is None."""
+    if recent is None:
+        return rows
+    kept: list[Any] = []
+    by_project: dict[str, list[Any]] = {}
+    for row in rows:
+        by_project.setdefault(row[4], []).append(row)
+    for project_id, group in by_project.items():
+        group.sort(key=lambda r: (r[5], r[6]), reverse=True)
+        if len(group) > recent:
+            capped.add(project_id)
+        kept += group[:recent]
+    return kept
+
+
+def text_scores(conn: sqlite3.Connection, scope: Scope, text: str, column: str | None = None,  # pylint: disable=too-many-arguments,too-many-positional-arguments
+                where: Where | None = None, recent: int | None = None,
+                capped: set[str] | None = None) -> dict[str, float]:
     """{id: relevance} (higher is better) of every row in the scope that matches any term of `text` (as a prefix,
     optionally in one column) and passes `where` (more conditions on `decisions t`).
 
     BM25 with every statistic taken from the rows the scope can see, so no other project's text changes a score.
+    With `recent`, only the `recent` newest matches of each project are scored; the projects that had more are added
+    to `capped`.
     """
     wanted = terms(text)
     if not wanted:
         return {}
     finder = _fts_scores if has_fts(conn) else _plain_scores
-    return finder(conn, scope, wanted, column, where)
+    return finder(conn, scope, wanted, column, where, recent, set() if capped is None else capped)
 
 
 @dataclass
@@ -168,6 +178,7 @@ class Filters:  # pylint: disable=too-many-instance-attributes  # a plain record
     status: str = "accepted"
     review: str | None = None
     same_problem: str | None = None
+    recent: int | None = None   # score only this many newest text matches per project (recall); None: all
 
 
 def _where(scope: Scope, f: Filters) -> tuple[list[str], list[Any]]:
@@ -199,20 +210,22 @@ def _where(scope: Scope, f: Filters) -> tuple[list[str], list[Any]]:
     return clauses, params
 
 
-def candidates(conn: sqlite3.Connection, scope: Scope, f: Filters) -> list[dict[str, Any]]:
+def candidates(conn: sqlite3.Connection, scope: Scope, f: Filters,
+               capped: set[str] | None = None) -> list[dict[str, Any]]:
     """Rows in the scope that pass every filter, each with `text_score` (0 without a text filter), `topics` and
     `project_name`.
 
-    With a text filter, the best `TEXT_LIMIT` rows by text score among the rows that pass every other filter.
+    With a text filter, the best `TEXT_LIMIT` rows by text score among the rows that pass every other filter (with
+    `f.recent`, among the newest matches of each project; those with more are added to `capped`).
     """
     clauses, params = _where(scope, f)
     base = "SELECT t.*, p.name AS project_name FROM decisions t JOIN projects p ON p.id = t.project_id WHERE "
     texts = [(text, column) for text, column in ((f.query, None), (f.problem, "problem")) if text]
     if not texts:
-        return [_item(conn, row, 0.0) for row in conn.execute(base + " AND ".join(clauses), params)]
+        return _items(conn, scope, conn.execute(base + " AND ".join(clauses), params).fetchall(), {})
     scores: dict[str, float] | None = None
     for text, column in texts:
-        found = text_scores(conn, scope, text, column, (clauses, params))
+        found = text_scores(conn, scope, text, column, (clauses, params), f.recent, capped)
         scores = found if scores is None else {k: v + found[k] for k, v in scores.items() if k in found}
     best = sorted((scores or {}).items(), key=lambda kv: (-kv[1], kv[0]))[:TEXT_LIMIT]
     if not best:
@@ -220,13 +233,18 @@ def candidates(conn: sqlite3.Connection, scope: Scope, f: Filters) -> list[dict[
     marks = ", ".join("?" * len(best))
     rows = {row["id"]: row for row in conn.execute(base + " AND ".join([*clauses, f"t.id IN ({marks})"]),
                                                     [*params, *(k for k, _ in best)])}
-    return [_item(conn, rows[k], score) for k, score in best]
+    return _items(conn, scope, [rows[k] for k, _ in best], dict(best))
 
 
-def _item(conn: sqlite3.Connection, row: sqlite3.Row, score: float) -> dict[str, Any]:
-    """One result row as a dict, with its rejected list decoded, its text score and its topics."""
-    item = {k: row[k] for k in row.keys() if k not in ledger.HIDDEN}
-    item["rejected"] = json.loads(item["rejected"])
-    item["text_score"] = score
-    item["topics"] = ledger.topics_of(conn, item["project_id"], item["id"])
-    return item
+def _items(conn: sqlite3.Connection, scope: Scope, rows: list[sqlite3.Row],
+           scores: dict[str, float]) -> list[dict[str, Any]]:
+    """Result rows as dicts, in order: rejected list decoded, text score (0 when unscored) and topics added."""
+    topics = ledger.topics_in(conn, scope, [row["id"] for row in rows])
+    items = []
+    for row in rows:
+        item = {k: row[k] for k in row.keys() if k not in ledger.HIDDEN}
+        item["rejected"] = json.loads(item["rejected"])
+        item["text_score"] = scores.get(item["id"], 0.0)
+        item["topics"] = topics.get(item["id"], [])
+        items.append(item)
+    return items

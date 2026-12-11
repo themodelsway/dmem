@@ -82,21 +82,23 @@ def reading(cwd: Path, refer: list[str] | None = None) -> Iterator[View]:
 
 # ---------------------------------------------------------------- rows
 
-def _own_rows(view: View, filters: search.Filters) -> list[dict[str, Any]]:
+def _own_rows(view: View, filters: search.Filters, capped: set[str] | None = None) -> list[dict[str, Any]]:
+    """This project's rows (projects whose text matches were cut to the newest are added to `capped`)."""
     if view.project is None:
         return []
-    rows = search.candidates(view.store.conn, view.own, filters)
+    rows = search.candidates(view.store.conn, view.own, filters, capped)
     for row in rows:
         row.update(origin=render.THIS)
     return rows
 
 
-def _other_rows(view: View, filters: search.Filters, only: str | None = None) -> list[dict[str, Any]]:
+def _other_rows(view: View, filters: search.Filters, only: str | None = None,
+                capped: set[str] | None = None) -> list[dict[str, Any]]:
     """Shared decisions of the referred projects (or of the one referred project `only`)."""
     scope = Scope(shared=(only,)) if only else view.others
     if not scope.shared:
         return []
-    rows = search.candidates(view.store.conn, scope, filters)
+    rows = search.candidates(view.store.conn, scope, filters, capped)
     for row in rows:
         row.update(origin=render.OTHER)
     return rows
@@ -120,15 +122,17 @@ def is_unfiltered(f: search.Filters) -> bool:
     return not any((f.query, f.problem, f.topic, f.since, f.until, f.as_of)) and f.status == "accepted"
 
 
-def recall_rows(view: View, f: search.Filters, project_ref: str | None) -> list[dict[str, Any]]:
-    """Every row a recall matches, ranked best first."""
+def recall_rows(view: View, f: search.Filters, project_ref: str | None,
+                capped: set[str] | None = None) -> list[dict[str, Any]]:
+    """Every row a recall matches, ranked best first (projects whose text matches were cut to the newest
+    `f.recent` are added to `capped`)."""
     target = project_ref and visible_project(view, project_ref)
     if target and target["id"] != view.project_id:
-        rows = _other_rows(view, f, target["id"])
+        rows = _other_rows(view, f, target["id"], capped)
     elif target or is_unfiltered(f):
-        rows = _own_rows(view, f)
+        rows = _own_rows(view, f, capped)
     else:
-        rows = _own_rows(view, f) + _other_rows(view, f)
+        rows = _own_rows(view, f, capped) + _other_rows(view, f, capped=capped)
     return rows_ranked(rows, f.topic)
 
 

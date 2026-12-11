@@ -51,7 +51,9 @@ def cmd_ingest(args: argparse.Namespace) -> None:
     with queries.reading(folder, refer=[]) as view:        # its own new decisions: no referral is needed
         rows = [queries.find(view, d) for d in result["recorded"]]
         response = render.envelope("harvest-ingest", view.project, queries.to_items(view, rows),
-                                   repeats=result["repeats"], windows_done=done)
+                                   repeats=result["repeats"], windows_done=done, undated=result["undated"])
+    if result["undated"]:
+        response["note"] = render.UNDATED_NOTE.format(count=len(result["undated"]))
     shared.show(response, args.format)
 
 

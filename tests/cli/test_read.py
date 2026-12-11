@@ -1,7 +1,8 @@
 """decision-recall spec, at the command level."""
 import json
+from unittest import mock
 
-from dmem import render
+from dmem import render, search
 from tests.cli.support import CliCase
 from tests.support import fixed_time, refer
 
@@ -104,6 +105,27 @@ class FilterTests(CliCase):
         code, _, err = self.dmem("show", private["id"], "--cwd", self.a)
         self.assertEqual(code, 1)
         self.assertIn("is visible here", err)
+
+
+class RecentCapTests(CliCase):
+    def setUp(self):
+        super().setUp()
+        for day in (1, 2, 3):
+            self.record(self.a, title=f"Queue choice {day}", decided_at=f"2026-11-0{day}")
+
+    def test_recall_says_when_only_the_newest_matches_were_scored(self):
+        with mock.patch.object(search, "RECENT_LIMIT", 2):
+            out = self.json_of("recall", "--cwd", self.a, "--query", "queue")
+        self.assertEqual(sorted(i["title"] for i in out["items"]), ["Queue choice 2", "Queue choice 3"])
+        self.assertEqual(out["note"], render.RECENT_NOTE.format(limit=2))
+        with mock.patch.object(search, "RECENT_LIMIT", 3):
+            self.assertNotIn("note", self.json_of("recall", "--cwd", self.a, "--query", "queue"))
+
+    def test_check_is_never_capped(self):
+        draft = {"title": "Queue choice", "problem": "How should the queue run?", "decision": "Queue it"}
+        with mock.patch.object(search, "RECENT_LIMIT", 1):
+            out = self.json_of("check", "-", "--cwd", self.a, stdin=json.dumps(draft))
+        self.assertEqual(len([i for i in out["items"] if i["title"].startswith("Queue choice")]), 3)
 
 
 class TraceTests(CliCase):

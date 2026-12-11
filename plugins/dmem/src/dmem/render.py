@@ -12,6 +12,10 @@ from typing import Any, Final
 from dmem import ids
 
 FORMAT_VERSION: Final[int] = 1
+UNDATED_NOTE: Final[str] = ("{count} draft(s) had no decided_at, so they are dated now; give every draft its "
+                             "window's time as decided_at, and its precision.")
+RECENT_NOTE: Final[str] = ("Text matches were scored among the newest {limit:,} of each project; narrow the search "
+                            "with --topic, --since or --until to reach older decisions.")
 THIS: Final[str] = "this-project"
 OTHER: Final[str] = "other-project"
 DIRECTION_OF_USE: Final[str] = "only for tech and reasoning reference"

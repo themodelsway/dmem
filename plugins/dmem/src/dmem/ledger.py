@@ -255,6 +255,21 @@ def topics_of(conn: sqlite3.Connection, project_id: str, decision_id: str) -> li
     return [r[0] for r in rows]
 
 
+def topics_in(conn: sqlite3.Connection, scope: Scope, wanted: list[str]) -> dict[str, list[str]]:
+    """{id: topic keys, primary first} of the decisions among `wanted` that are in the scope (few queries)."""
+    where, params = scope.clause()
+    found: dict[str, list[str]] = {}
+    for start in range(0, len(wanted), 500):      # stays under SQLite's limit on parameters
+        chunk = wanted[start:start + 500]
+        rows = conn.execute(f"""SELECT dt.decision_id, dt.topic_key FROM decision_topics dt
+            JOIN decisions t ON t.id = dt.decision_id AND t.project_id = dt.project_id
+            WHERE {where} AND t.id IN ({', '.join('?' * len(chunk))})
+            ORDER BY dt.decision_id, dt.role = 'secondary', dt.topic_key""", [*params, *chunk])
+        for decision_id, key in rows:
+            found.setdefault(decision_id, []).append(key)
+    return found
+
+
 def decision_ids(conn: sqlite3.Connection, scope: Scope) -> list[str]:
     """Every decision id in the scope."""
     where, params = scope.clause()
