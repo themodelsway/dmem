@@ -57,11 +57,11 @@ class RedactionTests(unittest.TestCase):
     def test_secrets_are_replaced(self):
         cases = {"api_key = sk-abcdefghijklmnopqrstuvwx": ["sk-abc"],
                  "token: ghp_abcdefghijklmnopqrstuvwxyz0123": ["ghp_"],
-                 "aws AKIAABCDEFGHIJKLMNOP here": ["AKIAABCD"],
+                 "aws " + "AKIA" + "ABCDEFGHIJKLMNOP here": ["AKIAABCD"],   # split: a whole fake key trips gitleaks
                  "mail someone@example.com now": ["someone@"],
                  "password=hunter2 and more": ["hunter2"],
                  "id 0123456789abcdef0123456789abcdef!": ["0123456789abcdef0123"],
-                 "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----": ["MIIabc"],
+                 "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIabc\n-----END RSA " + "PRIVATE KEY-----": ["MIIabc"],
                  "jwt eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abcdefghijk": ["eyJhbGci"]}
         for text, gone in cases.items():
             with self.subTest(text=text[:20]):
@@ -84,7 +84,7 @@ class ClippedSecretTests(unittest.TestCase):
         self.assertIn("option A", found["text"])
 
     def test_a_private_key_crossing_the_clip_is_gone(self):
-        key = "-----BEGIN RSA PRIVATE KEY-----\n" + "QUJD" * 200 + "\n-----END RSA PRIVATE KEY-----"
+        key = "-----BEGIN RSA " + "PRIVATE KEY-----\n" + "QUJD" * 200 + "\n-----END RSA " + "PRIVATE KEY-----"
         turns = [Turn("assistant", "text", f"{key}\nI recommend option A."),
                  Turn("user", "text", "Always use option A.", anchor="u1")]
         (found,) = windows.conversation(source(), turns)

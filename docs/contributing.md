@@ -53,7 +53,7 @@ marketplace catalogs and everything for contributors, none of which an installed
 | `tests/` | tests mirroring the package (`tests/test_stores.py` covers `dmem/stores.py`), `tests/meta/` for the repository's own files |
 | `docs/` | these pages |
 | `openspec/` | the specs (`specs/`) and open changes (`changes/`) |
-| `tools/` | contributor scripts |
+| `tools/` | contributor scripts: `privacy_scan.py` |
 | `review/` | the maintainer's notes; ignored by git and may be absent |
 
 Inside the package, only the scoping layer (`ledger.py`, `search.py`) reads the decision tables, and every read
@@ -97,7 +97,12 @@ User data lives only in the data home, never in the repository; a workspace's `.
 - Examples in specs, skills, docs and tests use generic placeholders (`alpha`, `area-a/item-a`, `option A`), never
   a real project or a real conversation.
 - `tests/meta/test_no_personal.py` scans every file git would commit for home-folder paths, email addresses, phone
-  numbers, and the contributor's login name and git email (read at test time, never stored).
+  numbers, and the contributor's login name and git email (read at test time, never stored). It also fails on a file
+  of a type `tools/privacy_scan.py` does not list: data a test needs (a transcript, a database) is built in a
+  temporary folder, never committed.
+- Before a release, scan its range and the plugin as shipped: `uv run python tools/privacy_scan.py TAG..HEAD`, with
+  TAG the last release, checks every file each commit added or changed (so text added and removed again is still
+  found) and every file under `plugins/dmem/`. With no range it scans all of the history.
 - The pre-commit hook runs gitleaks on the staged changes for secrets.
 - To look at real data, use `dmem export`; never open the database directly, and never paste its content into a
   committed file.

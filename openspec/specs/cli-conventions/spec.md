@@ -138,3 +138,17 @@ Committed files SHALL NOT contain the contributor's home path, user name, email 
 #### Scenario: Personal path committed
 - **WHEN** a committed file contains the literal home folder path of the machine running the tests
 - **THEN** the test suite fails and names the file
+
+### Requirement: Only reviewed kinds of file are committed
+Committed files SHALL be of a listed type (source, docs, settings and the page's assets). Data a test needs SHALL be built in a temporary folder, so no transcript, database, export or image is committed; a test SHALL fail on a file of another type.
+
+#### Scenario: Transcript fixture
+- **WHEN** a `.jsonl` file is added to the repository
+- **THEN** the test suite fails and names it
+
+### Requirement: Release range and plugin scan
+`tools/privacy_scan.py RANGE` SHALL check every file version that a commit in RANGE added or changed, as it was in that commit, and every file of the plugin folder at RANGE's tip, by the same rules, and SHALL exit 1 naming each find.
+
+#### Scenario: Removed again before the release
+- **WHEN** a commit in the range adds an email address to a doc and a later commit removes it
+- **THEN** the scan names that file and commit

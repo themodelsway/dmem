@@ -1,0 +1,2 @@
+# Deliberately fake secrets in test fixtures (gitleaks fingerprints: commit:file:rule:line).
+2f3628f6ad8f9246ea474869f559c4868cad48be:tests/harvest/test_windows.py:aws-access-token:60
