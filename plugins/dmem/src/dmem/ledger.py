@@ -363,11 +363,10 @@ def actors_of(conn: sqlite3.Connection, project_id: str, decision_id: str) -> li
     return [{k: r[k] for k in ("kind", "name", "model", "role") if r[k] is not None} for r in rows]
 
 
-def accepted_recent(conn: sqlite3.Connection, project_id: str) -> list[sqlite3.Row]:
-    """The project's accepted decisions, newest first (for the hooks' brief)."""
-    return conn.execute("""SELECT id, title, decided_at, precision, decided_by, approved_by, status, review,
-        primary_topic FROM decisions WHERE project_id = ? AND status = 'accepted'
-        ORDER BY decided_start DESC, id DESC""", (project_id,)).fetchall()
+def accepted_count(conn: sqlite3.Connection, project_id: str) -> int:
+    """How many accepted decisions the project has (for the hooks' brief)."""
+    return conn.execute("SELECT COUNT(*) FROM decisions WHERE project_id = ? AND status = 'accepted'",
+                        (project_id,)).fetchone()[0]
 
 
 def accepted_topics(conn: sqlite3.Connection, project_id: str) -> list[tuple[str, str]]:

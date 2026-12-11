@@ -1,5 +1,10 @@
 # decision-memory
 
+![License](https://img.shields.io/badge/License-Apache_2-2ea043)
+![macOS](https://img.shields.io/badge/macOS-Claude_Code_and_Codex-2ea043?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Claude_Code_and_Codex-2ea043?logo=linux&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-Claude_Code-0969da?logo=windows&logoColor=white)
+
 decision-memory (`dmem`) is a plugin for Claude Code and Codex that remembers the decisions you make with your agent:
 what was decided, why, in which situation, and what it replaced. It brings the relevant ones back when similar work
 comes up, in the same project or, for technology decisions, in another project you choose.
@@ -9,17 +14,19 @@ runs its command within its permission settings. The **model** is the language m
 conversation, decides what counts as a decision and writes the records. dmem itself calls no model.
 
 ```
-                                          Agent
+                                         Agent
                     ┌───────────────────────────────────────────────┐
-  Your requests ──► │            Claude Code / Codex                │
-  Past sessions ──► │        (Skills + hooks + dmem command)        │
-                    └─────────────┬──────────────────────┬──────────┘
-                  (record settled │                      │ (bring back earlier
-                       choices)   │                      │  decisions when relevant)
-                                  ▼                      ▼
-                         dmem database:             session brief, cited
-                         every project's            decisions, the browser
-                         decisions and history      (dmem ui)
+  User prompts ───► │              Claude Code / Codex              │
+  Decisions    ───► │        (Skills + hooks + dmem command)        │
+                    └─────────────┬──────────────────────▲──────────┘
+                     (record each │                      │ (look up earlier
+                settled decision) │                      │  decisions)
+                                  ▼                      │
+                         ┌───────────────────────────────┴──┐
+                         │  dmem database                   │ ◄─── dmem ui: view, search,
+                         │  decisions of all your projects, │      edit and delete decisions
+                         │  with their history              │      in a browser
+                         └──────────────────────────────────┘
 ```
 
 Status: in development. The `dmem` command, the four skills, the session hooks and the browser work; dmem is not yet
@@ -37,19 +44,22 @@ listed in the themodelsway marketplace.
 Install dmem in [Claude Code](#install-on-claude-code) or [Codex](#install-on-codex), then work as usual in a
 project folder. If installation or a first request does not work, see [Troubleshooting](#troubleshooting).
 
-The first time a skill needs the memory in a project, the agent sets up the data folder and the project, and says so
-in one line. From then on:
+The first time dmem is needed in a project, the agent creates the dmem database if it does not exist yet, registers
+the project, and tells you in one line that it has done so. From then on, dmem supports your work in four ways:
 
-1. **Decisions are recorded as you work.** When a choice is settled (a rule you state, an option you approve, an
-   agreed plan), the agent checks it against earlier decisions and records it, telling you in one line with its id.
-   Ask "record that decision" to do it on purpose.
-2. **Earlier decisions come back.** Each session starts with a short brief of the project's recent decisions, and
-   before settling a choice the agent looks up what was decided before. Ask "what did we decide about X?" or "why
-   did we choose Y?".
-3. **Past work can be imported.** Ask the agent to harvest the project's past decisions: it counts the history
-   first, asks before reading any of it, and stores what it finds as unreviewed.
-4. **You stay in charge.** `dmem ui` opens every project's decisions in your web browser, to browse, correct, review
-   and delete them.
+1. **Recording decisions.** When you and the agent settle a choice, such as a rule you state, an option you approve
+   or a plan you agree on, the agent compares it with the project's earlier decisions and records it. It confirms
+   each new record in one line, with the decision's id. To record a decision explicitly, ask the agent to "record
+   that decision".
+2. **Reusing earlier decisions.** Each session opens with a short summary of the project's recent decisions. Before
+   the agent proposes a choice, it looks up what was decided before and cites it. You can also ask directly, for
+   example "What did we decide about X?" or "Why did we choose Y?".
+3. **Importing past work.** To capture decisions made before dmem was installed, ask the agent to import them from
+   the project's history. The agent first reports how much history there is and asks for your permission before
+   reading any of it. Imported decisions are marked as unreviewed until you confirm them.
+4. **Viewing and editing in a browser.** The `dmem ui` command opens the dmem database in a web browser, where you
+   can view, search, edit and delete the decisions of all your projects, and confirm imported ones. Each change is
+   saved directly to the database.
 
 ## Features
 
@@ -69,19 +79,21 @@ replacement is followed. See [docs/guides/recall-decisions.md](docs/guides/recal
 
 ### Harvest
 
-The harvest-decisions skill turns a project's history (agent conversations, agent memory, instruction files and
-OpenSpec design notes) into unreviewed decisions, and asks you only about conflicts and unclear ones. See
+The harvest-decisions skill imports decisions from a project's history (agent conversations, agent memory,
+instruction files and OpenSpec design notes) as unreviewed decisions, and asks you only about conflicts and unclear
+ones. See
 [docs/guides/harvest-decisions.md](docs/guides/harvest-decisions.md).
 
 ### Curate and browse
 
 The curate-decisions skill reviews unreviewed decisions, deletes what is no longer needed (always a dry run first),
-merges duplicate topics and links a moved folder to its project. The browser does the same across every project.
+merges duplicate topics and links a moved folder to its project. The browser (`dmem ui`) offers the same actions on the
+dmem database directly, for all your projects at once.
 See [docs/guides/curate-decisions.md](docs/guides/curate-decisions.md) and the [manual](docs/manual.md#ui).
 
 ### Session hooks
 
-At session start, a brief of at most 8 lines; on each prompt that names a decided topic, a one-line pointer; at
+At session start, two lines saying the project has a decision memory and when to use it; on each prompt that names a decided topic, a one-line pointer; at
 session end, the session is queued for a later harvest. See [Hooks and caches](docs/manual.md#hooks-and-caches).
 
 ### Projects
@@ -94,10 +106,10 @@ only its own decisions, plus the technology decisions of the projects its settin
 
 | Agent | Where | macOS | Linux | Windows |
 |---|---|---|---|---|
-| Claude Code | terminal, desktop app, IDE extensions | ✅ | ✔️ | not yet |
-| Codex | command line (`codex`), running locally | ✅ | ✔️ | not yet |
+| Claude Code | terminal, desktop app, IDE extensions | ✅ | ✅ | ✅ |
+| Codex | command line (`codex`), running locally | ✅ | ✅ | — |
 
-✅ supported · ✔️ expected to work, validation in progress
+✅ supported · — not supported
 
 ## Before you begin
 
@@ -111,7 +123,7 @@ The first use needs the network once, to download Python and the packages ([What
 
 ## Install on Claude Code
 
-dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout of this repository:
+dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout of this repository (its own catalog is named `dmem-dev`, so it never replaces the `themodelsway` marketplace):
 
 1. Clone the repository.
 2. Start Claude Code with the plugin for one session: `claude --plugin-dir PATH-OF-THE-CHECKOUT/plugins/dmem`.
@@ -127,7 +139,7 @@ dmem is not yet listed in the themodelsway marketplace. Until it is, install it 
 
 ## Install on Codex
 
-dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout of this repository:
+dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout of this repository (its own catalog is named `dmem-dev`, so it never replaces the `themodelsway` marketplace):
 
 1. Clone the repository, and add its folder as a plugin marketplace: it carries `.agents/plugins/marketplace.json`.
 2. Install `dmem` from it, and start `codex`.

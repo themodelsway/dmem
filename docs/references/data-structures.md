@@ -159,6 +159,6 @@ Each entry is a label and a folder (absolute, starting with `~`, or relative to 
 
 - `cache/index.json`: the bound folders and their project ids, and the event number they reflect; no names,
   decisions or topics.
-- `cache/brief/<project id>.json`: one project's name, decision count, recent decisions and topics, for the
-  session brief and the prompt hints.
+- `cache/brief/<project id>.json`: one project's name, its accepted decision count, and its topics with their
+  decision ids, for the session-start lines and the prompt hints. It holds no titles or other decision text.
 - `harvest/queue.jsonl`: one line per ended session: session id, transcript path, folder and time.

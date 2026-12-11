@@ -6,7 +6,7 @@ from pathlib import Path
 from tests.support import PLUGIN_ROOT, REPO_ROOT
 
 PLUGIN_NAME = "dmem"
-MARKETPLACE_NAME = "themodelsway"
+MARKETPLACE_NAME = "dmem-dev"
 MANIFESTS = (PLUGIN_ROOT / ".claude-plugin" / "plugin.json", PLUGIN_ROOT / "plugin.json")
 MARKETPLACES = (REPO_ROOT / ".claude-plugin" / "marketplace.json", REPO_ROOT / ".agents" / "plugins" / "marketplace.json")
 

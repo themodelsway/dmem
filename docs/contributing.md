@@ -32,9 +32,8 @@ This is for local testing.
   install `dmem` from it and trust its hooks when Codex lists them.
 
 Never test against your real agent configuration: use a throw-away `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and a
-throw-away `DMEM_HOME`. The repository's catalogs are named `themodelsway`, like the published marketplace; until
-they are renamed for development, adding the repository as a marketplace replaces a registered `themodelsway`
-marketplace in that configuration.
+throw-away `DMEM_HOME`. The repository's catalogs are named `dmem-dev`, so adding the repository as a marketplace
+never replaces the published `themodelsway` marketplace.
 
 ## Layout
 

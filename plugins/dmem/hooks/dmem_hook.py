@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-BRIEF_LINES = 5
 HINT_LINES = 3
 SKILLS_LINE = ("Before settling a choice, use the recall-decisions skill; once a choice is settled, use the "
                "capture-decision skill.")
@@ -64,15 +63,15 @@ def project_of(cwd: str, index: dict[str, Any], home: Path) -> str | None:
 
 
 def session_start(cwd: str, home: Path) -> list[str]:
-    """The brief for the session's project: name, count, recent decisions, and the skills line."""
+    """Two lines for the session's project: that it has a decision memory, and when to use the skills. No decision
+    is listed, so the session's context holds only what it needs to know the memory is there."""
     index = read_json(home / "cache" / "index.json") or {}
     project_id = project_of(cwd, index, home)
     brief = read_json(home / "cache" / "brief" / f"{project_id}.json") if project_id else None
     if not brief or not brief.get("count"):
         return []
     count = brief["count"]
-    head = f"Decision memory for {brief['name']}: {count} decision{'s' if count != 1 else ''}. Most recent:"
-    return [head, *brief.get("lines", [])[:BRIEF_LINES], SKILLS_LINE]
+    return [f"Decision memory for {brief['name']}: {count} decision{'s' if count != 1 else ''}.", SKILLS_LINE]
 
 
 def words(text: str) -> set[str]:

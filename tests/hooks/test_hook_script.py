@@ -14,17 +14,17 @@ from tests.support import PLUGIN_ROOT, needs_git, refer, worktree
 
 
 class SessionStartTests(CliCase):
-    def test_brief_names_the_project_count_recent_and_skills(self):
+    def test_brief_names_the_project_count_and_skills_and_no_decision(self):
         for n in range(7):
             self.record(self.a, title=f"Choice {n}", decided_at=f"2026-0{n + 1}-01")
         result = run_hook("session-start", {"cwd": str(self.a)}, self.home)
         lines = result.stdout.splitlines()
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(lines[0], "Decision memory for alpha: 7 decisions. Most recent:")
-        self.assertEqual(len(lines), 7)
-        self.assertIn("Choice 6", lines[1])
-        self.assertIn("recall-decisions", lines[-1])
-        self.assertIn("capture-decision", lines[-1])
+        self.assertEqual(lines[0], "Decision memory for alpha: 7 decisions.")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("recall-decisions", lines[1])
+        self.assertIn("capture-decision", lines[1])
+        self.assertNotIn("Choice", result.stdout)
 
     def test_a_folder_inside_the_projects_checkout_finds_it(self):
         repo = needs_git(self, self.home / "work" / "gamma")
@@ -69,7 +69,7 @@ class IdentityRuleTests(CliCase):
         wt = worktree(self, main, self.home / "work" / "wt")
         self.dmem("init", "--cwd", main)
         self.record(main, title="Main choice")
-        self.assertIn("Main choice", self.brief(wt))
+        self.assertIn("Decision memory for main:", self.brief(wt))
 
     def test_a_folder_replaced_at_the_same_path_shows_nothing(self):
         self.record(self.a, title="Private choice of the old folder", scope="project")
@@ -99,7 +99,7 @@ class IdentityRuleTests(CliCase):
         broken.mkdir()
         (broken / "git").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         (broken / "git").chmod(0o755)
-        self.assertIn("Found without git", self.brief(repo, path=f"{broken}{os.pathsep}/usr/bin:/bin"))
+        self.assertIn("Decision memory for gamma:", self.brief(repo, path=f"{broken}{os.pathsep}/usr/bin:/bin"))
 
     def test_unknown_folder_prints_nothing(self):
         self.record(self.a)

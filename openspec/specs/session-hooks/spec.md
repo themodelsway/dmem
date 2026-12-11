@@ -2,21 +2,16 @@
 
 ## Purpose
 
-Keep the decision memory present without anyone asking: a short brief at session start, a one-line pointer when a prompt names a decided topic, and a queue of finished sessions for the harvest. All of this comes from a small standard-library script that reads only caches, never a store, and never gets in the agent's way.
+Keep the decision memory present without anyone asking: a two-line note at session start, a one-line pointer when a prompt names a decided topic, and a queue of finished sessions for the harvest. All of this comes from a small standard-library script that reads only caches, never a store, and never gets in the agent's way.
 
 ## Requirements
 
 ### Requirement: Session brief
-At session start, the hook SHALL print a brief for the project of the session's folder, in at most 8 lines:
-- the project name and the number of its accepted decisions;
-- up to 5 of its most recent accepted decisions as listing lines;
-- one line saying to use `recall-decisions` before settling a choice and `capture-decision` once one is settled.
-
-It SHALL print nothing when the folder belongs to no project with decisions.
+At session start, the hook SHALL print two lines for the project of the session's folder: the project name with the number of its accepted decisions, and a line saying to use `recall-decisions` before settling a choice and `capture-decision` once one is settled. It SHALL list no decision, so the session's context holds only what tells the agent that the memory is there. It SHALL print nothing when the folder belongs to no project with decisions.
 
 #### Scenario: Project with decisions
 - **WHEN** a session starts in a project with 7 accepted decisions
-- **THEN** the output names the project and the count, lists the 5 most recent, and names both skills
+- **THEN** the output is two lines, naming the project, the count and both skills, and no decision
 
 #### Scenario: Unknown folder
 - **WHEN** a session starts in a folder no project was seen in
@@ -63,7 +58,7 @@ Every hook SHALL declare a timeout of at most 3 seconds, which every supported a
 
 #### Scenario: Record updates the brief
 - **WHEN** a decision is recorded in a project
-- **THEN** that project's brief cache counts it and lists it first
+- **THEN** that project's brief cache counts it and lists its topics
 
 #### Scenario: Deleted from the browser
 - **WHEN** a decision is deleted permanently on the page and a session starts in its project right after
@@ -77,7 +72,7 @@ The index SHALL carry the database's last event number, and a refresh SHALL NOT 
 - **THEN** it leaves that index in place
 
 ### Requirement: Caches hold one project's data
-The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own decisions.
+The caches SHALL hold no other project's decisions, topics or names: the index maps bound folders to project ids only, and a brief holds one project's own count and topics.
 
 #### Scenario: Private decisions stay out of other briefs
 - **WHEN** project B records a `project`-scope decision under `area-c`

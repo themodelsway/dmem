@@ -1,5 +1,5 @@
 {
-  "description": "dmem: a short brief of this project's decisions at session start, a one-line pointer when a prompt touches a decided topic, and the harvest queue at session end. Reads only dmem's cache files; prints nothing when there is nothing useful.",
+  "description": "dmem: a two-line note at session start that this project has a decision memory, a one-line pointer when a prompt touches a decided topic, and the harvest queue at session end. Reads only dmem's cache files; prints nothing when there is nothing useful.",
   "hooks": {
     "SessionStart": [
       {

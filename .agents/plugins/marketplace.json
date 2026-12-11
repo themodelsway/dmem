@@ -1,7 +1,7 @@
 {
-  "name": "themodelsway",
+  "name": "dmem-dev",
   "interface": {
-    "displayName": "themodelsway"
+    "displayName": "dmem-dev"
   },
   "plugins": [
     {

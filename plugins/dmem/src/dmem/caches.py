@@ -2,7 +2,7 @@
 
 `cache/index.json` holds every bound folder with its project id (what the hooks need to tell a folder's project by
 the commands' own rule, `dmem.identity`). `cache/brief/<project id>.json` holds one
-project's own decision count, recent listing lines and topic counts. Both are written from the database a command
+project's name, its accepted decision count and its topics with their decision ids; no titles or other text. Both are written from the database a command
 already has open. A failed refresh never fails the command: the caches are a convenience and can be deleted at any
 time.
 """
@@ -16,10 +16,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import base, events, ids, ledger, registry, render
+from dmem import base, events, ids, ledger, registry
 
-VERSION: Final[int] = 2
-BRIEF_LINES: Final[int] = 5
+VERSION: Final[int] = 3
 TOPIC_IDS: Final[int] = 3
 
 
@@ -87,17 +86,13 @@ def index(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def brief(conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
-    """One project's own accepted decisions: the count, the most recent as listing lines, and topic counts."""
+    """One project's own accepted decisions: their count, and each topic's count and first ids (for the hints)."""
     pid = project["id"]
-    rows = ledger.accepted_recent(conn, pid)
     shorts = ids.short_forms(ledger.decision_ids(conn, ledger.Scope(own=(pid,))))
-    lines = [render.line({**dict(row), "short": shorts[row["id"]], "origin": render.THIS,
-                          "topics": [row["primary_topic"]] if row["primary_topic"] else []})
-             for row in rows[:BRIEF_LINES]]
     topics: dict[str, dict[str, Any]] = {}
     for key, decision_id in ledger.accepted_topics(conn, pid):
         entry = topics.setdefault(key, {"count": 0, "ids": []})
         entry["count"] += 1
         if len(entry["ids"]) < TOPIC_IDS:
             entry["ids"].append(shorts[decision_id])
-    return {"version": VERSION, "name": project["name"], "count": len(rows), "lines": lines, "topics": topics}
+    return {"version": VERSION, "name": project["name"], "count": ledger.accepted_count(conn, pid), "topics": topics}

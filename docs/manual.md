@@ -119,7 +119,7 @@ decisions.
 
 | Subcommand | Arguments and options | What it does |
 |---|---|---|
-| `dmem ui` | `--port N`, `--idle MINUTES`, `--no-open`, `--format json\|text` | Open every project's decisions in your web browser. The server listens on this computer only (127.0.0.1), on a free port unless `--port` names one, prints one JSON line with the page address (`--format text`: the bare address) and opens it unless `--no-open` is given. The address carries a token, valid until the server stops, that the page swaps for a session cookie; other web pages cannot reach the server. Keep the address to yourself while it runs. It stops on Ctrl+C, or by itself after `--idle` minutes without requests (default 30). |
+| `dmem ui` | `--port N`, `--idle MINUTES`, `--no-open`, `--format json\|text` | Open the dmem database in your web browser, with the decisions of every project; changes made there are saved to the database directly, as the `dmem` commands would save them. The server listens on this computer only (127.0.0.1), on a free port unless `--port` names one, prints one JSON line with the page address (`--format text`: the bare address) and opens it unless `--no-open` is given. The address carries a token, valid until the server stops, that the page swaps for a session cookie; other web pages cannot reach the server. Keep the address to yourself while it runs. It stops on Ctrl+C, or by itself after `--idle` minutes without requests (default 30). |
 
 The browser has three views:
 
@@ -202,6 +202,10 @@ Items from the current project carry neither field.
 
 ## Hooks and caches
 
+Claude Code and Codex read the same `hooks/hooks.json`. Its commands name the plugin folder as
+`${CLAUDE_PLUGIN_ROOT}`, which both hosts set: Codex sets it, next to its own `PLUGIN_ROOT`, for compatibility with
+Claude Code plugins. The hooks run only where the plugin is installed on your computer, not in a cloud session.
+
 The plugin's hooks run a small script with the first `python3` on the path (3.9 or newer). Codex runs a plugin's
 bundled hooks only after you trust them, so a Codex user trusts the dmem hooks once after installing; Claude Code
 runs them once the plugin is enabled. The hooks are run by the agent host, not by the agent, so they work under the
@@ -209,8 +213,8 @@ host's hook permissions rather than the agent's sandbox. The script reads only c
 database or runs git. It tells the session's project by the same rule as the commands and prints nothing when no
 project is bound there, or when it has nothing useful to say:
 
-- **Session start:** a brief of at most 8 lines: the project, how many decisions it has, the 5 most recent, and a
-  line naming the recall and capture skills.
+- **Session start:** two lines: the project and how many decisions it has, and a line naming the recall and capture
+  skills. No decision is listed, to keep the session's context small; the agent looks decisions up when it needs them.
 - **Each prompt:** when the prompt names a topic of this project's decisions, up to 3 lines with the topic, the
   count and the ids. Other projects' topics are never hinted: the hooks cannot tell which referred projects the
   session may read.
@@ -219,8 +223,8 @@ project is bound there, or when it has nothing useful to say:
 
 Every `dmem` command refreshes the caches in `cache/` from the database it already has open: `index.json` (the
 bound folders and their project ids; no names, decisions or topics) and `brief/<project>.json` (one project's own
-decisions). The caches are eventually consistent: when two commands refresh at the same moment, the next command in
-that project corrects them. `dmem rebuild --all` and `dmem restore` clear them, and they can be deleted at any time.
+decision count and topics). The caches are eventually consistent: when two commands refresh at the same moment, the
+next command in that project corrects them. `dmem rebuild --all` and `dmem restore` clear them, and they can be deleted at any time.
 
 To keep the skills but turn off the brief and hints: in Codex, do not trust the dmem hooks; in Claude Code,
 `"disableAllHooks": true` in settings turns off every hook, dmem's included. The harvest queue then stays empty, and

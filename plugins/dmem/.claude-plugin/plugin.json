@@ -1,7 +1,7 @@
 {
   "name": "dmem",
   "version": "0.1.0",
-  "description": "Remembers the technical decisions you make with your coding agent, per project, and brings the relevant ones back. Your data stays on your own computer.",
+  "description": "Remembers the technical decisions you make with your coding agent, per project, and brings the relevant ones back.",
   "license": "Apache-2.0",
   "keywords": [
     "decisions",

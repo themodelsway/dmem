@@ -19,8 +19,8 @@ class CacheTests(CliCase):
         item = self.record(self.a, title="Second choice", decided_at="2026-11-01")
         brief = read(caches.brief_path(self.project_id(self.a)))
         self.assertEqual((brief["name"], brief["count"]), ("alpha", 2))
-        self.assertTrue(brief["lines"][0].startswith(item["short"]))
-        self.assertIn("Second choice", brief["lines"][0])
+        self.assertIn(item["short"], brief["topics"]["area-a/item-a"]["ids"])
+        self.assertNotIn("Second choice", json.dumps(brief))
         self.assertEqual(brief["topics"]["area-a/item-a"]["count"], 2)
 
     def test_index_lists_the_bound_folders_but_no_decisions_or_names(self):
@@ -46,7 +46,7 @@ class CacheTests(CliCase):
         item = self.record(self.a)
         self.assertEqual(self.dmem("retract", item["short"], "--cwd", self.a)[0], 0)
         brief = read(caches.brief_path(self.project_id(self.a)))
-        self.assertEqual((brief["count"], brief["lines"], brief["topics"]), (0, [], {}))
+        self.assertEqual((brief["count"], brief["topics"]), (0, {}))
 
     def test_rebuild_clears_and_the_next_command_refills(self):
         self.record(self.a)

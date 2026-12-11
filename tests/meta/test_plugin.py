@@ -19,10 +19,15 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue((REPO_ROOT / entry["source"] / "plugin.json").is_file(), rel(path))
         self.assertTrue(load(MARKETPLACES[0])["owner"]["name"])
 
-    def test_both_catalogs_are_the_publishers_marketplace(self):
+    def test_both_catalogs_are_named_for_development(self):
         for path in MARKETPLACES:
             self.assertEqual(load(path)["name"], MARKETPLACE_NAME, rel(path))
         self.assertEqual(load(MARKETPLACES[1])["interface"]["displayName"], MARKETPLACE_NAME)
+
+    def test_descriptions_make_no_data_claim(self):
+        for path in (*MARKETPLACES, *MANIFESTS):
+            text = path.read_text(encoding="utf-8").lower()
+            self.assertNotRegex(text, r"stays on|never leaves|only here", rel(path))
 
     def test_codex_entry_has_policy_and_category(self):
         (entry,) = load(MARKETPLACES[1])["plugins"]

@@ -1,14 +1,14 @@
 {
-  "name": "themodelsway",
+  "name": "dmem-dev",
   "owner": {
     "name": "themodelsway"
   },
-  "description": "Coding-agent plugins that keep your data on your own computer.",
+  "description": "Development catalog of the dmem plugin.",
   "plugins": [
     {
       "name": "dmem",
       "source": "./plugins/dmem",
-      "description": "Remembers the technical decisions you make with your coding agent, per project, and brings the relevant ones back. Your data stays on your own computer."
+      "description": "Remembers the technical decisions you make with your coding agent, per project, and brings the relevant ones back."
     }
   ]
 }
