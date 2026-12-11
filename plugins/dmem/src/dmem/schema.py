@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Final
 
-VERSION: Final[int] = 1
+VERSION: Final[int] = 2
 
 EVENTS: Final[str] = """
 CREATE TABLE IF NOT EXISTS events(
@@ -63,7 +63,8 @@ LEDGER: Final[dict[str, str]] = {
       consequences TEXT, rejected TEXT NOT NULL, scope TEXT NOT NULL, status TEXT NOT NULL, review TEXT NOT NULL,
       decided_by TEXT NOT NULL, approved_by TEXT, decided_at TEXT NOT NULL, precision TEXT NOT NULL,
       decided_start TEXT NOT NULL, decided_end TEXT NOT NULL, valid_until TEXT, recorded_at TEXT NOT NULL,
-      context_id TEXT NOT NULL, source_id TEXT NOT NULL, note TEXT, primary_topic TEXT NOT NULL)""",
+      context_id TEXT NOT NULL, source_id TEXT NOT NULL, note TEXT, primary_topic TEXT NOT NULL,
+      words INTEGER NOT NULL DEFAULT 0, problem_words INTEGER NOT NULL DEFAULT 0)""",
     "decision_topics": """CREATE TABLE decision_topics(project_id TEXT NOT NULL, decision_id TEXT NOT NULL,
       topic_key TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(decision_id, topic_key))""",
     "decision_actors": """CREATE TABLE decision_actors(project_id TEXT NOT NULL, decision_id TEXT NOT NULL,

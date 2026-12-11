@@ -61,8 +61,8 @@ Ids can be shortened to any unique ending of four or more characters (`7F3K` for
   project's come first.
 - `dmem recall --topic area-a --since 2026-11` filters by topic (topics below it included) and time; also `--until`,
   `--query TEXT`, `--problem TEXT`, `--status accepted|superseded|deprecated|retracted|any`, `--project P`.
-  Filters combine. With `--query` or `--problem`, the 200 best text matches in each store are taken from the
-  decisions that pass every other filter.
+  Filters combine. With `--query` or `--problem`, the 200 best text matches are taken from the decisions that
+  pass every other filter; scores count only the decisions this command can see, so other projects never change them.
 - `dmem recall --review unreviewed` lists the decisions still to review (also `--review confirmed`).
 - `dmem recall --as-of 2026-03-15` shows the decisions that were in effect on that date.
 - `dmem recall --topic area-a/item-a --page 2` shows the next page; `--budget 20` changes the page size.

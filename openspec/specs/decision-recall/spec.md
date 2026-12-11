@@ -67,7 +67,7 @@ A text listing line SHALL show the short id, the decision date at its precision,
 - **THEN** the history lists the recording and the edit, with the earlier and the new value
 
 ### Requirement: Recall filters
-`dmem recall` SHALL filter by any combination of `--project`, `--topic` (subtopics included), `--problem TEXT`, `--query TEXT`, `--since`/`--until` (date or year-month) and `--status` (`accepted` by default, `superseded`, `deprecated`, `retracted` or `any`). With no filter it SHALL list the current project's decisions. Every filter SHALL apply before any limit: with a text filter, the 200 best text matches per store are taken from the decisions that pass every other filter.
+`dmem recall` SHALL filter by any combination of `--project`, `--topic` (subtopics included), `--problem TEXT`, `--query TEXT`, `--since`/`--until` (date or year-month) and `--status` (`accepted` by default, `superseded`, `deprecated`, `retracted` or `any`). With no filter it SHALL list the current project's decisions. Every filter SHALL apply before any limit: with a text filter, the 200 best text matches are taken from the decisions that pass every other filter, each scored only against the decisions the command can see.
 
 #### Scenario: Topic and time
 - **WHEN** `dmem recall --topic area-a --since 2026-11` is run

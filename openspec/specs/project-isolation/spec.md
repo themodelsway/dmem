@@ -14,7 +14,7 @@ Every project SHALL live in one database file, `dmem.sqlite` in the data home, w
 - **THEN** the isolation-layer test fails
 
 ### Requirement: What a command sees
-A command SHALL see every decision of its workspace's own project and, of each referred project used on this run, only decisions of `tech` scope that are not retracted, while that project's sharing is `tech`. For those it SHALL show only: id, project name, title, problem, decision, why, context, consequences, rejected, topics, status, review, decider, validity dates, and links to decisions it can also see. It SHALL NOT show their thread names, source pointers or actors.
+A command SHALL see every decision of its workspace's own project and, of each referred project used on this run, only decisions of `tech` scope that are not retracted, while that project's sharing is `tech`. For those it SHALL show only: id, project name, title, problem, decision, why, context, consequences, rejected, topics, status, review, decider, validity dates, and links to decisions it can also see. It SHALL NOT show their thread names, source pointers or actors. Nothing a command cannot see SHALL change what it shows, not even a search score.
 
 #### Scenario: Business decision stays home
 - **WHEN** a `project`-scope decision is recorded in project A, and B refers to A
@@ -23,6 +23,10 @@ A command SHALL see every decision of its workspace's own project and, of each r
 #### Scenario: Thread name withheld
 - **WHEN** a `tech` decision is recorded on branch `acme-pricing-page` in A, and B shows it
 - **THEN** B's card has no thread, source or actor, and does not contain `acme-pricing-page`
+
+#### Scenario: Another project's text changes no score
+- **WHEN** project C, which A neither refers to nor shares with, gains, edits or deletes decisions using the words of a search in A
+- **THEN** that search in A, and in a workspace referring to A, returns the same decisions with the same scores in the same order
 
 ### Requirement: Links cross only between visible decisions
 A read SHALL show a link to or from another project's decision only when both ends are visible to that read, so a decision that later became `project` scope, was retracted, or belongs to a project with `sharing none` is never named, not even by its id.

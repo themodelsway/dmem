@@ -35,11 +35,15 @@ A decision SHALL be placed in a Context of its project. The Context is named by 
 - **THEN** it is in the Context `feature-x` of the current project, and that Context's `started_at` is the time of its first decision
 
 ### Requirement: Full-text search
-The database SHALL rank decisions by full-text relevance (BM25) over `title`, `problem` and `decision`, using SQLite FTS5. If FTS5 is missing from the running Python, an equivalent built-in BM25 scorer SHALL be used, and status SHALL say so. No embedding model is needed.
+The database SHALL rank decisions by full-text relevance (BM25) over `title`, `problem` and `decision`, every search term matching as a prefix. Every statistic of the score (how many decisions, their average length, how many hold each term) SHALL come from the decisions the search may see, never from the whole database. SQLite FTS5 SHALL find the matching decisions; if FTS5 is missing from the running Python, they SHALL be matched without it, with the same scores, and status SHALL say so. When a search can see 1,000 decisions or more, a term held by more than half of them SHALL NOT be scored while the query has a rarer term. No embedding model is needed.
 
 #### Scenario: Keyword query
 - **WHEN** a decision's title contains `refresh tokens` and `dmem recall --query "refresh token lifetime"` is run
 - **THEN** that decision is among the results
+
+#### Scenario: Same scores without FTS5
+- **WHEN** the same query is run with and without FTS5 over the same decisions
+- **THEN** both find the same decisions with the same scores
 
 ### Requirement: Topic hierarchy traversal
 Looking up a topic SHALL include decisions about every topic below it through `PART_OF`, at any depth.

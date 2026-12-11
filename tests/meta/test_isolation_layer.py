@@ -31,7 +31,7 @@ class LayerTests(unittest.TestCase):
         tree = ast.parse((PACKAGE_ROOT / "ledger.py").read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and not node.name.startswith("_") and node.name not in (
-                    "apply", "norm", "clause", "projects"):
+                    "apply", "norm", "words", "clause", "projects"):
                 params = [a.arg for a in node.args.args]
                 with self.subTest(function=node.name):
                     self.assertTrue({"project_id", "scope"} & set(params), params)

@@ -11,6 +11,7 @@ event: it never reads the clock, never makes ids and never looks at another proj
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from dmem import events
 from dmem.events import Event, dump
 
 TEXT_FIELDS: Final[tuple[str, ...]] = ("title", "decision", "why", "context", "consequences", "scope")
+SEARCHED: Final[tuple[str, ...]] = ("title", "problem", "decision")
+HIDDEN: Final[tuple[str, ...]] = ("rid", "words", "problem_words")   # bookkeeping columns, never shown
 LINK_BACK: Final[dict[str, str]] = {"supersedes": "superseded_by", "depends_on": "depended_on_by",
                                     "reaffirms": "reaffirmed_by"}
 
@@ -53,6 +56,20 @@ class Scope:
 def norm(statement: str) -> str:
     """A problem statement for exact matching: lowercase, single spaces."""
     return " ".join(statement.lower().split())
+
+
+def words(text: str) -> list[str]:
+    """The words of a text as search sees them: lowercase letters and digits, in order (repeats kept)."""
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def _count_words(conn: sqlite3.Connection, project_id: str, decision_id: str) -> None:
+    """Store how many words the searched columns hold, and the problem alone (search statistics)."""
+    row = conn.execute("SELECT title, problem, decision FROM decisions WHERE id = ? AND project_id = ?",
+                       (decision_id, project_id)).fetchone()
+    if row is not None:
+        conn.execute("UPDATE decisions SET words = ?, problem_words = ? WHERE id = ? AND project_id = ?",
+                     (len(words(" ".join(row))), len(words(row[1])), decision_id, project_id))
 
 
 def apply(conn: sqlite3.Connection, event: Event) -> None:
@@ -103,6 +120,7 @@ def _recorded(conn: sqlite3.Connection, event: Event) -> None:
                   d["decided_by"], d.get("approved_by"), when["shown"], when["precision"], when["start"], when["end"],
                   event["at"], ctx["id"], src["id"], data["topics"][0]))
     _set_topics(conn, pid, d["id"], data["topics"])
+    _count_words(conn, pid, d["id"])
     for actor in data.get("actors", []):
         conn.execute("INSERT OR IGNORE INTO actors(project_id, id, kind, name, model) VALUES(?, ?, ?, ?, ?)",
                      (pid, actor["id"], actor["kind"], actor["name"], actor.get("model")))
@@ -146,6 +164,8 @@ def _edited(conn: sqlite3.Connection, event: Event) -> None:
                      (new, data["problem"]["id"], decision_id, pid))
     else:
         raise ValueError(f"field {field!r} cannot be edited")
+    if field in SEARCHED:
+        _count_words(conn, pid, decision_id)
     _history(conn, decision_id, event, {"kind": "edited", "field": field, "old": data["old"], "new": new})
 
 
@@ -222,7 +242,7 @@ def decision(conn: sqlite3.Connection, project_id: str, decision_id: str) -> dic
     row = conn.execute("SELECT * FROM decisions WHERE id = ? AND project_id = ?", (decision_id, project_id)).fetchone()
     if row is None:
         return None
-    out = {k: row[k] for k in row.keys() if k != "rid"}
+    out = {k: row[k] for k in row.keys() if k not in HIDDEN}
     out["rejected"] = json.loads(out["rejected"])
     out["topics"] = topics_of(conn, project_id, decision_id)
     return out

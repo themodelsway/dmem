@@ -1,7 +1,8 @@
+import time
 import unittest
 from unittest import mock
 
-from dmem import operations, schema, search, stores
+from dmem import binding, curation, operations, schema, search, stores
 from dmem.ledger import Scope
 from tests.store.support import database
 from tests.support import StoreCase, project_id, sample_draft
@@ -62,14 +63,86 @@ class TextTests(SearchCase):
     def test_problem_filter_searches_the_problem_only(self):
         self.assertEqual(self.titles(problem="eval"), ["Token budget for beta"])
 
-    def test_fallback_ranks_the_same_way(self):
-        fts = search.match_scores(self.store.conn, self.scope, "refresh token lifetime")
-        fallback = search.fallback_scores(self.store.conn, self.scope, "refresh token lifetime")
-        self.assertEqual(set(fts), set(fallback))
-        self.assertEqual(max(fts, key=fts.get), max(fallback, key=fallback.get))
+    def test_fallback_scores_the_same(self):
+        for text, column in (("refresh token lifetime", None), ("tokens eval", "problem")):
+            with self.subTest(text=text):
+                fts = search.text_scores(self.store.conn, self.scope, text, column)
+                with mock.patch.object(search, "has_fts", return_value=False):
+                    plain = search.text_scores(self.store.conn, self.scope, text, column)
+                self.assertEqual(set(fts), set(plain))
+                for key, score in fts.items():
+                    self.assertAlmostEqual(score, plain[key])
+
+    def test_results_carry_no_bookkeeping_columns(self):
+        row = search.candidates(self.store.conn, self.scope, search.Filters(query="refresh"))[0]
+        self.assertFalse({"rid", "words", "problem_words"} & set(row))
 
     def test_query_without_terms(self):
         self.assertEqual(self.titles(query="?!"), [])
+
+
+class OtherProjectsTests(StoreCase):
+    """project-isolation spec: another project's text never changes a score, an order or the text limit."""
+
+    def setUp(self):
+        super().setUp()
+        operations.record(self.a, [
+            sample_draft(title="Refresh tokens last one day", decision="Rotate the refresh token daily"),
+            sample_draft(title="Queue for token checks", decision="One queue checks each token"),
+            sample_draft(title="Cache the token lookups", problem="How often is a token read?")])
+        operations.record(self.b, sample_draft(title="Shared token note", decision="Tokens are checked by the queue"))
+        self.c = self.home / "work" / "gamma"
+        self.c.mkdir()
+        binding.init(self.c)
+        self.scopes = {"own": Scope(own=(project_id(self.a),)),
+                       "referring": Scope(own=(project_id(self.b),), shared=(project_id(self.a),))}
+
+    def snapshot(self):
+        out = {}
+        with stores.opened() as store:
+            for name, scope in self.scopes.items():
+                for fts in (True, False):
+                    with mock.patch.object(search, "has_fts", return_value=fts):
+                        rows = search.candidates(store.conn, scope, search.Filters(query="refresh token queue"))
+                        out[name, fts] = [(r["id"], round(r["text_score"], 9)) for r in rows]
+        return out
+
+    def test_adding_editing_and_deleting_private_text_elsewhere_changes_nothing(self):
+        before = self.snapshot()
+        noise = operations.record(self.c, [sample_draft(title=f"Token queue {n}", scope="project",
+                                                        decision="token token queue refresh") for n in range(30)])
+        self.assertEqual(self.snapshot(), before)
+        operations.edit(self.c, noise[0]["id"], "title", "Refresh refresh refresh")
+        self.assertEqual(self.snapshot(), before)
+        curation.prune(self.c, [n["id"] for n in noise], {}, apply=True)
+        self.assertEqual(self.snapshot(), before)
+
+
+class SkipCommonTermsTests(unittest.TestCase):
+    def test_a_term_in_more_than_half_the_rows_is_dropped_while_a_rarer_one_is_left(self):
+        rows = search.SKIP_FROM
+        common = search.Stats(rows, 10.0, {"token": rows // 2 + 1, "queue": 3, "lifetime": 0})
+        self.assertEqual(search.kept_terms(common), ["queue"])
+        alone = search.Stats(rows, 10.0, {"token": rows})
+        self.assertEqual(search.kept_terms(alone), ["token"])
+        small = search.Stats(rows - 1, 10.0, {"token": rows - 1, "queue": 3})
+        self.assertEqual(search.kept_terms(small), ["token", "queue"])
+
+
+class SpeedTests(StoreCase):
+    def test_a_search_over_three_thousand_decisions_stays_quick(self):
+        words = ["refresh", "token", "queue", "cache", "worker", "budget", "intake", "lookup", "rotate", "store"]
+        operations.record(self.a, [sample_draft(title=f"Choice {n} on {words[n % 10]}",
+                                                decision=f"Use the {words[n % 7]} for the {words[n % 3]}")
+                                   for n in range(3000)])
+        scope = Scope(own=(project_id(self.a),))
+        with stores.opened() as store:
+            started = time.perf_counter()
+            for _ in range(5):
+                rows = search.candidates(store.conn, scope, search.Filters(query="refresh token queue"))
+            elapsed = (time.perf_counter() - started) / 5
+        self.assertEqual(len(rows), search.TEXT_LIMIT)
+        self.assertLess(elapsed, 0.5)
 
 
 class TopicTests(SearchCase):
