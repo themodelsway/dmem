@@ -61,12 +61,15 @@ def register(sub: Any) -> None:
     """Add `dmem harvest scan|windows|ingest`."""
     harvest = sub.add_parser("harvest", help="turn this project's history into unreviewed decisions")
     verbs = harvest.add_subparsers(dest="verb", metavar="VERB", required=True)
-    p = verbs.add_parser("scan", help="how many windows each source would give (no text)")
+    p = verbs.add_parser("scan", help="how many windows each source would give (no text)",
+                         epilog="example: dmem harvest scan --format text")
     p.set_defaults(fn=cmd_scan)
-    p = verbs.add_parser("windows", help="the next windows to read, oldest first")
+    p = verbs.add_parser("windows", help="the next windows to read, oldest first",
+                         epilog="example: dmem harvest windows --limit 10")
     p.add_argument("--limit", type=common.positive_int, default=10, metavar="N", help="at most N windows (default 10)")
     p.set_defaults(fn=cmd_windows)
-    p = verbs.add_parser("ingest", help='record drafts as unreviewed: {"windows": [ids], "drafts": [...]}')
+    p = verbs.add_parser("ingest", help='record drafts as unreviewed: {"windows": [ids], "drafts": [...]}',
+                         epilog="example: dmem harvest ingest batch.json")
     p.add_argument("input", metavar="FILE", help="JSON, or - for standard input")
     p.set_defaults(fn=cmd_ingest)
     for name in ("scan", "windows", "ingest"):

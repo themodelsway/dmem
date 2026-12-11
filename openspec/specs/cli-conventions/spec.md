@@ -13,12 +13,16 @@ The tool SHALL be installed as one console command `dmem`. Each capability SHALL
 - **WHEN** `dmem --help` or `dmem <subcommand> --help` is run for any subcommand
 - **THEN** it exits 0 and prints usage
 
+#### Scenario: Help names every argument and shows an example
+- **WHEN** the help of any subcommand is printed
+- **THEN** every argument has a help line that names its default where it has one, and each subcommand that does work shows one example invocation, which names only real subcommands and options
+
 #### Scenario: Unknown subcommand
 - **WHEN** `dmem frobnicate` is run
 - **THEN** the exit status is 2 and usage goes to stderr
 
 ### Requirement: Exit status and output channels
-Results SHALL go to stdout. A user-fixable problem SHALL print one line to stderr and exit 1, with no traceback. Bad arguments SHALL exit 2. Success SHALL exit 0.
+Results SHALL go to stdout. A user-fixable problem SHALL print one line to stderr and exit 1, with no traceback. Bad arguments SHALL exit 2. Success SHALL exit 0. A command whose output is a file format (`export`) SHALL print its diagnostics, such as a referred project left out, as lines on stderr, so the output stays valid.
 
 #### Scenario: Missing decision
 - **WHEN** `dmem show D-ZZZZ` names no known decision
@@ -36,7 +40,7 @@ A positional `-` SHALL mean "read from stdin". A command that writes a file SHAL
 - **THEN** the export is written to `out.jsonl`, and stdout holds only a short confirmation
 
 ### Requirement: JSON by default, text on request
-Commands that return decisions, projects or status SHALL print one JSON document by default, since the coding agent is the main reader. `--format text` SHALL print a compact form for people. Both forms SHALL carry the same items in the same order.
+Commands that return decisions, projects or status SHALL print one JSON document by default, since the coding agent is the main reader. `--format text` SHALL print a compact form for people. Both forms SHALL carry the same items in the same order. Commands with a fixed output are the exceptions: `export` writes its chosen format (`jsonl`, `md`, `adr`), `status --setup` prints one word, `backup`, `restore`, `rebuild` and `init` print short confirmation lines, and `ui` prints one JSON line with the page address (`--format text`: the bare address).
 
 #### Scenario: Default output
 - **WHEN** `dmem recall --topic area-a` is run with no `--format`

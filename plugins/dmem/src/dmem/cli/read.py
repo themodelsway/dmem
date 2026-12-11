@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
+import sys
 from typing import Any
 
 from dmem import common, model, queries, render, search
@@ -175,6 +176,8 @@ def cmd_export(args: argparse.Namespace) -> None:
             raise ToolError("This folder is not set up for decision-memory (run `dmem init`). To export every "
                             "project, open the browser: dmem ui.")
         items = queries.own_cards(view) + (queries.referred_cards(view) if args.all else [])
+        for left in view.skipped:              # the export itself is a file format; diagnostics go to stderr
+            print(f"Left out referred project {left.name}: {left.reason}", file=sys.stderr)
     if args.format == "adr":
         folder = common.user_path(args.output)
         folder.mkdir(parents=True, exist_ok=True)
@@ -192,41 +195,52 @@ def cmd_export(args: argparse.Namespace) -> None:
 
 def register(sub: Any) -> None:
     """Add the subcommands that read decisions."""
-    p = sub.add_parser("recall", help="ranked decisions by project, topic, problem, text or time")
+    p = sub.add_parser("recall", help="ranked decisions by project, topic, problem, text or time",
+                       description="Ranked decisions, best first. With no filter, this project's accepted decisions "
+                                   "only; with any filter, also the shared tech decisions of the referred projects. "
+                                   "Filters combine.",
+                       epilog='example: dmem recall --query "retry failed calls" --format text')
     p.add_argument("--project", metavar="P", help="a project name or id")
     p.add_argument("--topic", type=topic_key, metavar="T", help="a topic; topics below it are included")
     p.add_argument("--problem", metavar="TEXT", help="words of the problem statement")
     p.add_argument("--query", metavar="TEXT", help="words of the title, problem or decision")
     for flag, name in (("--since", "since"), ("--until", "until"), ("--as-of", "as_of")):
         p.add_argument(flag, dest=name, metavar="DATE", help="a date or year-month")
-    p.add_argument("--status", choices=STATUSES, default="accepted")
+    p.add_argument("--status", choices=STATUSES, default="accepted", help="decisions in this status (default accepted)")
     p.add_argument("--review", choices=("confirmed", "unreviewed"), help="only decisions in this review state")
     p.add_argument("--budget", type=common.positive_int, default=10, metavar="N", help="items per page (default 10)")
-    p.add_argument("--page", type=common.positive_int, default=1, metavar="N")
+    p.add_argument("--page", type=common.positive_int, default=1, metavar="N", help="page number (default 1)")
     p.set_defaults(fn=cmd_recall)
-    p = sub.add_parser("show", help="one or more decisions with every field")
-    p.add_argument("ids", nargs="+", metavar="ID")
+    p = sub.add_parser("show", help="one or more decisions with every field", epilog="example: dmem show 7F3K --history")
+    p.add_argument("ids", nargs="+", metavar="ID", help="decision ids, or unique endings of 4 or more characters")
     p.add_argument("--history", action="store_true", help="also list every change to each")
     p.set_defaults(fn=cmd_show)
-    p = sub.add_parser("trace", help="a decision's chain and neighbours, or where a topic first came up")
-    p.add_argument("id", nargs="?", metavar="ID")
-    p.add_argument("--topic", type=topic_key, metavar="T")
+    p = sub.add_parser("trace", help="a decision's chain and neighbours, or where a topic first came up",
+                       epilog="example: dmem trace --topic area-a")
+    p.add_argument("id", nargs="?", metavar="ID", help="the decision to trace (or give --topic)")
+    p.add_argument("--topic", type=topic_key, metavar="T", help="where this topic first came up, and what followed")
     p.add_argument("--depth", type=common.positive_int, default=5, metavar="N", help="chain steps (default 5)")
-    p.add_argument("--budget", type=common.positive_int, default=10, metavar="N")
+    p.add_argument("--budget", type=common.positive_int, default=10, metavar="N", help="at most N items (default 10)")
     p.set_defaults(fn=cmd_trace)
-    p = sub.add_parser("check", help="the earlier decisions closest to a draft decision (stores nothing)")
+    p = sub.add_parser("check", help="the earlier decisions closest to a draft decision (stores nothing)",
+                       epilog="example: dmem check draft.json")
     p.add_argument("input", metavar="FILE", help="a draft as JSON, or - for standard input")
     p.add_argument("--budget", type=common.positive_int, default=5, metavar="N", help="at most N decisions (default 5)")
     p.set_defaults(fn=cmd_check)
-    p = sub.add_parser("topics", help="the topic keys this project can see, with counts")
+    p = sub.add_parser("topics", help="the topic keys this project can see, with counts",
+                       epilog="example: dmem topics --prefix area-a")
     p.add_argument("--prefix", type=topic_key, metavar="P", help="only this topic and topics below it")
     p.set_defaults(fn=cmd_topics)
     for name in ("recall", "show", "trace", "topics", "check"):
         shared.add_cwd(sub.choices[name])
         shared.add_format(sub.choices[name])
         shared.add_refer(sub.choices[name])
-    p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files")
-    p.add_argument("--format", choices=("jsonl", "md", "adr"), default="jsonl")
+    p = sub.add_parser("export", help="write decisions as JSON lines, Markdown or ADR files",
+                       description="This project's decisions, to standard output or a file. Referred projects left "
+                                   "out under --all are named on standard error.",
+                       epilog="example: dmem export --format adr -o docs/adr")
+    p.add_argument("--format", choices=("jsonl", "md", "adr"), default="jsonl",
+                   help="jsonl (default, one decision per line), md (one document) or adr (one file per decision)")
     p.add_argument("--all", action="store_true", help="also the shared decisions of the projects this workspace "
                                                       "refers to (every project: use `dmem ui`)")
     p.add_argument("-o", "--output", metavar="PATH", help="a file (a folder for adr)")

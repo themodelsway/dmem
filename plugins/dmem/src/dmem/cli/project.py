@@ -52,7 +52,8 @@ def cmd_show(args: argparse.Namespace) -> None:
         project = queries.visible_project(view, args.project)
         item = _row(view, project, ledger.counts(view.store.conn, view.scope))
         item.update(first_seen=project["first_seen"], folders=_folders(view, project))
-    _print({"dmem": 1, "kind": "project-show", "items": [item]}, args.format,
+        skipped = [{"name": r.name, "reason": r.reason} for r in view.skipped]
+    _print({"dmem": 1, "kind": "project-show", "items": [item], "referred_skipped": skipped}, args.format,
            lambda i: "\n".join([f"{i['id']} {i['name']} (sharing {i['sharing']})"] +
                                [f"  {f['path']}  bound {f['bound_at'][:10]}" + ("  (current)" if f["current"] else "")
                                 for f in i["folders"]]))
@@ -92,7 +93,7 @@ def _print(response: dict[str, Any], fmt: str, line: Any) -> None:
         common.emit(common.dump_json(response))
         return
     lines = [line(i) for i in response["items"]] or ["No project here (run `dmem init`)."]
-    lines += [f"{r['name']}: left out ({r['reason']})" for r in response.get("referred_skipped", [])]
+    lines += [f"(left out {r['name']}: {r['reason']})" for r in response.get("referred_skipped", [])]
     lines += [response["note"]] if response.get("note") else []
     common.emit("\n".join(lines))
 
@@ -109,7 +110,8 @@ def register(sub: Any) -> None:
     p.add_argument("project", metavar="P", help="a project name or id")
     p.set_defaults(fn=cmd_show)
     p = verbs.add_parser("link", help="use the project of another folder here: another clone this session can read, "
-                                      "or a moved folder whose old path is gone (asks you to confirm in a terminal)")
+                                      "or a moved folder whose old path is gone (asks you to confirm in a terminal)",
+                         epilog="example: dmem project link ../other-clone")
     p.add_argument("folder", metavar="FOLDER", help="the folder whose project this workspace should use")
     p.set_defaults(fn=cmd_link)
     p = verbs.add_parser("set", help="change this project's sharing: `tech` lets workspaces that refer to it in "
@@ -117,6 +119,7 @@ def register(sub: Any) -> None:
     p.add_argument("project", metavar="P", help="this project's name or id")
     p.add_argument("field", metavar="FIELD", choices=("sharing",), help="sharing (the only setting)")
     p.add_argument("value", metavar="VALUE", choices=("tech", "none"), help="tech or none")
+    p.epilog = "example: dmem project set alpha sharing none"
     p.set_defaults(fn=cmd_set)
     for name in ("list", "show", "link", "set"):
         shared.add_cwd(verbs.choices[name])

@@ -61,7 +61,8 @@ def cmd_ui(args: argparse.Namespace) -> None:
 
 def register(sub: Any) -> None:
     """Add the `ui` subcommand."""
-    p = sub.add_parser("ui", help="browse and correct decisions in your web browser (this machine only)")
+    p = sub.add_parser("ui", help="browse and correct decisions in your web browser (this machine only)",
+                       epilog="example: dmem ui --idle 10")
     p.add_argument("--port", type=int, default=0, help="the port to listen on (default: a free one)")
     p.add_argument("--idle", type=common.positive_int, default=30, metavar="MINUTES",
                    help="stop after this many minutes without requests (default 30)")

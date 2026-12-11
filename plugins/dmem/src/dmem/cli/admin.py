@@ -56,14 +56,16 @@ def cmd_status(args: argparse.Namespace) -> int:
             "project": {"id": view.project["id"], "name": view.project["name"], "sharing": view.project["sharing"]}
             if view.project else None,
             "decisions": own, "shared_tech_decisions": shared_count,
-            "full_text": "fts5" if search.has_fts(view.store.conn) else "built-in", "schema": schema.VERSION}
+            "full_text": "fts5" if search.has_fts(view.store.conn) else "built-in", "schema": schema.VERSION,
+            "referred_skipped": [{"name": r.name, "reason": r.reason} for r in view.skipped]}
         kind = _location(view.place)
     if args.format == "json":
         common.emit(common.dump_json(info))
     else:
         name = info["project"]["name"] if info["project"] else "not set up (run `dmem init`)"
         common.emit(f"data home {info['data_home']}\nworkspace {info['workspace']['folder']} ({kind})\n"
-                    f"project   {name}\ndecisions {own}\nshared    {shared_count}\nsearch    {info['full_text']}\n")
+                    f"project   {name}\ndecisions {own}\nshared    {shared_count}\nsearch    {info['full_text']}\n"
+                    + "".join(f"(left out {r['name']}: {r['reason']})\n" for r in info["referred_skipped"]))
     return 0
 
 
@@ -100,24 +102,29 @@ def cmd_restore(args: argparse.Namespace) -> None:
 
 def register(sub: Any) -> None:
     """Add the admin subcommands."""
-    p = sub.add_parser("init", help="create the data home and set up this workspace (safe to repeat)")
+    p = sub.add_parser("init", help="create the data home and set up this workspace (safe to repeat)",
+                       epilog="example: dmem init --cwd ~/work/my-project")
     p.add_argument("--new", action="store_true", help="start a new project here, even when this folder's path was "
                                                        "another project before (it keeps its decisions)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_init)
-    p = sub.add_parser("status", help="where the data is and what this workspace sees")
+    p = sub.add_parser("status", help="where the data is and what this workspace sees",
+                       epilog="example: dmem status --format text")
     p.add_argument("--setup", action="store_true", help="print one word: ok, not-initialized, store-error or no-workspace")
     shared.add_cwd(p)
     shared.add_format(p)
     p.set_defaults(fn=cmd_status)
-    p = sub.add_parser("rebuild", help="rebuild derived tables from the stored events")
+    p = sub.add_parser("rebuild", help="rebuild this project's derived tables from its stored events",
+                       epilog="example: dmem rebuild --all")
     p.add_argument("--all", action="store_true", help="the whole database (maintenance; prints no decisions)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_rebuild)
-    p = sub.add_parser("backup", help="copy the database into a dated folder")
+    p = sub.add_parser("backup", help="copy the database into a dated folder under backups/ (the newest 10 are kept)",
+                       epilog="example: dmem backup")
     p.set_defaults(fn=cmd_backup)
-    p = sub.add_parser("restore", help="restore from a backup folder (a safety backup is taken first)")
-    p.add_argument("backup", metavar="BACKUP", help="a folder under backups/")
+    p = sub.add_parser("restore", help="restore from a backup folder (a safety backup is taken first)",
+                       epilog="example: dmem restore ~/.dmem/backups/20261201T090000Z --project alpha")
+    p.add_argument("backup", metavar="BACKUP", help="the backup folder exactly as `dmem backup` printed it")
     p.add_argument("--project", metavar="P", help="restore only this workspace's own project (its name or id)")
     shared.add_cwd(p)
     p.set_defaults(fn=cmd_restore)

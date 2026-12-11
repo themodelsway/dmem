@@ -23,7 +23,9 @@ def add_refer(parser: argparse.ArgumentParser) -> None:
     """`--refer-other-projects NAMES`: only these referred projects (comma-separated; `none` for none)."""
     parser.add_argument("--refer-other-projects", dest="refer", metavar="NAMES",
                         help="only these of the workspace's referred projects, comma-separated (none: this project "
-                             "only); default: every referred project this session can open")
+                             "only); default: every referred project that passes the checks on this run (its "
+                             "folder's settings can be opened, the folder is bound to a project, and that project "
+                             "shares tech); one left out is named under referred_skipped")
 
 
 def refer(args: argparse.Namespace) -> list[str] | None:

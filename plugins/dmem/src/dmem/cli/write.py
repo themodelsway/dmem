@@ -57,32 +57,38 @@ def cmd_confirm(args: argparse.Namespace) -> None:
 
 def register(sub: Any) -> None:
     """Add the subcommands that change decisions."""
-    p = sub.add_parser("record", help="store a decision (or a list) given as JSON")
+    p = sub.add_parser("record", help="store a decision (or a list) given as JSON",
+                       epilog="example: dmem record draft.json (fields: docs/references/data-structures.md)")
     p.add_argument("input", metavar="FILE", help="a JSON file, or - for standard input")
     p.set_defaults(fn=cmd_record)
-    p = sub.add_parser("edit", help="change one field of a decision")
-    p.add_argument("id", metavar="ID")
+    p = sub.add_parser("edit", help="change one field of a decision (the earlier value stays in the history)",
+                       epilog='example: dmem edit 7F3K why "A clearer reason."')
+    p.add_argument("id", metavar="ID", help="the decision")
     p.add_argument("field", metavar="FIELD", help="title, problem, decision, why, context, consequences, scope, "
                                                   "topics (comma-separated) or rejected (JSON list)")
-    p.add_argument("value", metavar="VALUE")
+    p.add_argument("value", metavar="VALUE", help="the new value")
     p.set_defaults(fn=cmd_edit)
-    p = sub.add_parser("deprecate", help="mark a decision as no longer applying")
-    p.add_argument("id", metavar="ID")
+    p = sub.add_parser("deprecate", help="mark a decision as no longer applying",
+                       epilog='example: dmem deprecate 7F3K --note "service retired"')
+    p.add_argument("id", metavar="ID", help="the decision")
     p.add_argument("--note", help="why (at most 120 characters)")
     p.add_argument("--at", metavar="DATE", help="when it stopped applying (default: now)")
     p.set_defaults(fn=cmd_deprecate)
-    p = sub.add_parser("retract", help="mark a decision as recorded in error")
-    p.add_argument("id", metavar="ID")
+    p = sub.add_parser("retract", help="mark a decision as recorded in error (hidden, never deleted)",
+                       epilog="example: dmem retract 7F3K")
+    p.add_argument("id", metavar="ID", help="the decision")
     p.set_defaults(fn=cmd_retract)
-    p = sub.add_parser("link", help="link two recorded decisions of this project")
+    p = sub.add_parser("link", help="link two recorded decisions of this project",
+                       epilog="example: dmem link 9Q2M --supersedes 7F3K")
     p.add_argument("id", metavar="ID", help="the later decision")
     kinds = p.add_mutually_exclusive_group(required=True)
     kinds.add_argument("--supersedes", metavar="OTHER", help="ID replaces OTHER (OTHER becomes superseded)")
     kinds.add_argument("--depends-on", dest="depends_on", metavar="OTHER", help="ID builds on OTHER")
     kinds.add_argument("--reaffirms", metavar="OTHER", help="ID confirms OTHER")
     p.set_defaults(fn=cmd_link)
-    p = sub.add_parser("confirm", help="mark unreviewed decisions (such as harvested ones) as reviewed")
-    p.add_argument("ids", nargs="+", metavar="ID")
+    p = sub.add_parser("confirm", help="mark unreviewed decisions (such as harvested ones) as reviewed",
+                       epilog="example: dmem confirm 7F3K 9Q2M")
+    p.add_argument("ids", nargs="+", metavar="ID", help="the decisions (all or nothing)")
     p.set_defaults(fn=cmd_confirm)
     for name in ("record", "edit", "deprecate", "retract", "link", "confirm"):
         parser = sub.choices[name]

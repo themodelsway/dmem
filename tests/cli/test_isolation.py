@@ -84,6 +84,20 @@ class ProjectCommandTests(CliCase):
         self.assertEqual(out["referred_skipped"], [{"name": "gamma", "reason": "it does not share its decisions"}])
         self.assertIn("dmem ui", out["note"])
 
+    def test_status_project_show_and_export_name_a_referred_project_left_out(self):
+        self.record(self.a)
+        refer(self.a, self.b)
+        self.dmem("project", "set", "beta", "sharing", "none", "--cwd", self.b)
+        left = [{"name": "beta", "reason": "it does not share its decisions"}]
+        self.assertEqual(self.json_of("status", "--cwd", self.a)["referred_skipped"], left)
+        self.assertEqual(self.json_of("project", "show", "alpha", "--cwd", self.a)["referred_skipped"], left)
+        code, out, err = self.dmem("export", "--all", "--cwd", self.a)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertEqual(err.strip(), "Left out referred project beta: it does not share its decisions")
+        code, out, _ = self.dmem("status", "--cwd", self.a, "--format", "text")
+        self.assertIn("(left out beta: it does not share its decisions)", out)
+
     def test_a_project_that_is_not_referred_cannot_be_named(self):
         for argv in (("project", "show", "beta"), ("project", "set", "beta", "sharing", "none"),
                      ("recall", "--project", "beta")):

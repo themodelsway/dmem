@@ -37,7 +37,8 @@ def cmd_merge(args: argparse.Namespace) -> None:
 def register(sub: Any) -> None:
     """Add `prune`, and `merge` under `topics` (registered after the read subcommands)."""
     from dmem.cli import read  # pylint: disable=import-outside-toplevel
-    p = sub.add_parser("prune", help="remove decisions permanently (a dry run unless --apply)")
+    p = sub.add_parser("prune", help="remove decisions permanently (a dry run unless --apply)",
+                       epilog="example: dmem prune --status retracted (then: dmem prune ID... --status retracted --apply)")
     p.add_argument("ids", nargs="*", metavar="ID", help="decisions to prune (with filters: those that also match)")
     p.add_argument("--before", metavar="DATE", help="decided before this date or year-month")
     p.add_argument("--topic", type=read.topic_key, metavar="T", help="under this topic")
@@ -49,9 +50,10 @@ def register(sub: Any) -> None:
     shared.add_format(p)
     p.set_defaults(fn=cmd_prune)
     verbs = sub.choices["topics"].add_subparsers(dest="verb", metavar="VERB")
-    p = verbs.add_parser("merge", help="rename a topic (and the topics under it) on every decision of this project")
-    p.add_argument("old", metavar="OLD", type=read.topic_key)
-    p.add_argument("new", metavar="NEW", type=read.topic_key)
+    p = verbs.add_parser("merge", help="rename a topic (and the topics under it) on every decision of this project",
+                         epilog="example: dmem topics merge logs logging")
+    p.add_argument("old", metavar="OLD", type=read.topic_key, help="the topic to move away from")
+    p.add_argument("new", metavar="NEW", type=read.topic_key, help="the topic to keep")
     shared.add_cwd(p)
     shared.add_format(p)
     p.set_defaults(fn=cmd_merge)
