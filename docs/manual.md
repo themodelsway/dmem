@@ -59,7 +59,7 @@ Conventions shared by all commands:
 | `trace` | A decision's chain, or where a topic first came up | [recall-decisions.md](guides/recall-decisions.md#trace) |
 | `topics` | The topic keys this project can see; `topics merge` renames one | [recall-decisions.md](guides/recall-decisions.md#topics), [curate-decisions.md](guides/curate-decisions.md#topics-merge) |
 | `harvest` | Turn the project's history into unreviewed decisions: `scan`, `windows`, `ingest` | [harvest-decisions.md](guides/harvest-decisions.md#harvest) |
-| `confirm` | Mark unreviewed decisions as reviewed | [curate-decisions.md](guides/curate-decisions.md#confirm) |
+| `confirm` | Mark unreviewed decisions as reviewed; an agent's decision then counts as approved by you | [curate-decisions.md](guides/curate-decisions.md#confirm) |
 | `prune` | Remove decisions permanently (a dry run unless `--apply`) | [curate-decisions.md](guides/curate-decisions.md#prune) |
 | `project` | This project and the referred ones: `list`, `show`, `set`, `link` | [below](#project) |
 | `export` | Write decisions as JSON lines, Markdown or ADR files | [below](#export) |
@@ -127,6 +127,9 @@ The browser has three views:
   full. The status filter starts at "In effect"; "No longer in effect" shows replaced, deprecated and retracted
   ones. A decision can be corrected there: edit a field, deprecate, retract, or link it to another decision of the
   same project.
+  The "Decided by" switch offers All, User, "Agent (approved by user)" (the agent proposed it and you approved it) and
+  "Agent (not approved by user)" (the agent decided and recorded it on its own). In a window narrower than 1700 pixels
+  the two agent buttons read "Agent (approved)" and "Agent (not approved)"; their tooltips give the full wording.
 - **To review:** decisions an agent drew from past conversations that nobody has checked yet. Confirm, edit or
   retract each one, or several together.
 - **Clean up:** decisions no longer in effect, optionally only those decided before a date, to delete permanently.

@@ -254,6 +254,19 @@ class ConfirmTests(CliCase):
         self.assertNotIn("unreviewed", out)
         del code
 
+    def test_confirming_an_agent_draft_records_the_user_as_approver(self):
+        decision_id = self.unreviewed(self.a, decided_by="agent/model-a-1.2", approved_by=None)
+        self.assertIsNone(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["approved_by"])
+        self.json_of("confirm", decision_id, "--cwd", self.a)
+        self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["approved_by"], "user")
+        self.assertEqual(self.dmem("rebuild", "--all")[0], 0)
+        self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["approved_by"], "user")
+
+    def test_confirming_the_users_own_draft_adds_no_approver(self):
+        decision_id = self.unreviewed(self.a, decided_by="user", approved_by=None)
+        self.json_of("confirm", decision_id, "--cwd", self.a)
+        self.assertIsNone(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["approved_by"])
+
     def test_confirming_again_changes_nothing(self):
         decision_id = self.unreviewed(self.a)
         self.json_of("confirm", decision_id, "--cwd", self.a)

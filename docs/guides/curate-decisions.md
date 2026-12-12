@@ -43,7 +43,8 @@ The shared commands `init` and `status` are in the [manual](../manual.md#command
 
 ### `confirm`
 
-`dmem confirm ID...` marks unreviewed decisions as reviewed; the history keeps the confirmation. It is all or
+`dmem confirm ID...` marks unreviewed decisions as reviewed; the history keeps the confirmation, and an agent's
+decision that had no approver now counts as approved by you. It is all or
 nothing: if any id is unknown, nothing is confirmed. A wrong decision is retracted instead. A `supersedes` link from
 an unreviewed decision takes effect only when that decision is confirmed, so the decision it replaces stays in
 effect until then, and stays in effect if the unreviewed one is retracted. Options: `--cwd DIR`, `--format

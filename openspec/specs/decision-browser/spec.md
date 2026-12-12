@@ -110,14 +110,18 @@ A topic key with a parent, such as `area-a/item-a`, SHALL be shown as the broad 
 - **THEN** both decisions are listed
 
 ### Requirement: Labels
-Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent, approved" (an agent proposed, the user approved) or "Agent alone" (an agent decided without approval), and the agent's model when it is known. An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
+Scope SHALL be shown as "Generic" for `tech` and "Project-specific" for `project`. Who decided SHALL be shown as "User", "Agent (approved by user)" (an agent proposed, the user approved) or "Agent (not approved by user)" (an agent decided without approval), and the agent's model when it is known; the filter's first button is "All". An unreviewed decision SHALL carry an "Unreviewed" tag in the list and in its record.
 
 #### Scenario: Agent proposal approved
 - **WHEN** a decision has `decided_by: agent/model-a-1.2` and `approved_by: user`
-- **THEN** its record shows decided by the agent with model-a-1.2, approved by User, and it passes the "Agent, approved" filter
+- **THEN** its record shows decided by the agent with model-a-1.2, approved by User, and it passes the "Agent (approved by user)" filter
 
 ### Requirement: Approved by
 The record SHALL show "Approved by" as "User", "Not needed" (the user decided), "Not yet: awaiting review" (an unreviewed agent decision) or "No one" (an agent decision kept without approval).
+
+#### Scenario: Agent draft confirmed on the page
+- **WHEN** an unreviewed agent decision with no approver is confirmed on the page
+- **THEN** its record shows "Approved by" as "User", and it passes the "Agent (approved by user)" filter
 
 #### Scenario: Decided by the user
 - **WHEN** a decision has `decided_by: user`
@@ -133,6 +137,17 @@ A concern is a topic under `concern/`, such as `concern/cost`. The page SHALL of
 #### Scenario: Collapsed overview remembered
 - **WHEN** the overview is hidden and the page is reloaded
 - **THEN** the overview stays hidden and the list is visible without scrolling past it
+
+### Requirement: Overview heading
+The heading of the overview SHALL read "Project overview" when the page shows one project and "Overview by project" when it shows more, and SHALL follow the number of projects as the page loads.
+
+#### Scenario: One project
+- **WHEN** the page shows decisions of one project
+- **THEN** the overview heading reads "Project overview"
+
+#### Scenario: Several projects
+- **WHEN** the page shows decisions of two projects
+- **THEN** the overview heading reads "Overview by project"
 
 ### Requirement: Decision record
 Opening a decision SHALL show its title, status, date, who decided and who approved, its project and the id the `dmem` commands accept, then context, decision and why, consequences, and alternatives considered, followed by its topics, links and history. A decision named in the links or the history SHALL be shown by its title and open when picked. A field the decision does not have SHALL be left out.

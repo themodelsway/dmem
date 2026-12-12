@@ -187,3 +187,14 @@ A draft MAY carry `links` of kind `supersedes`, `depends_on` or `reaffirms`, eac
 #### Scenario: One unknown id
 - **WHEN** `dmem confirm VALID UNKNOWN` runs
 - **THEN** the exit status is 1, stderr names UNKNOWN, and VALID is still unreviewed
+
+### Requirement: Confirming records the approval
+Confirming an unreviewed decision that an agent decided, and that has no approver, SHALL record `approved_by: user` through the same `decision.confirmed` event, because confirming is the user's check. A decision the user decided, and one that already has an approver, SHALL keep its fields. Rebuilding from the events SHALL give the same result.
+
+#### Scenario: Agent draft confirmed
+- **WHEN** an unreviewed decision with `decided_by: agent/model-a-1.2` and no approver is confirmed
+- **THEN** `approved_by` is `user`, and it is still `user` after `dmem rebuild --all`
+
+#### Scenario: The user's own draft confirmed
+- **WHEN** an unreviewed decision with `decided_by: user` is confirmed
+- **THEN** `approved_by` stays empty

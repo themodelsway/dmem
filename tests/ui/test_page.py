@@ -35,9 +35,24 @@ class PageTests(StoreCase):
 
     def test_labels_the_spec_names(self):
         script = (server.STATIC / "app.js").read_text(encoding="utf-8")
-        for label in ('"Generic"', '"Project-specific"', '"User"', '"Agent, approved"', '"Agent alone"', '"Not needed"'):
+        for label in ('"Generic"', '"Project-specific"', '"User"', '"Agent (approved by user)"', '"Agent (not approved by user)"', '"Not needed"'):
             self.assertIn(label, script)
         self.assertNotRegex(script, r'"(You|Agent \+ you|Shareable)"')
+
+    def test_overview_heading_follows_the_number_of_projects(self):
+        script = (server.STATIC / "app.js").read_text(encoding="utf-8")
+        html = (server.STATIC / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="ovtitle"', html)
+        self.assertIn('PROJECTS.length === 1 ? "Project overview" : "Overview by project"', script)
+        self.assertNotIn("Concerns by project", html + script)
+
+    def test_decided_by_has_short_labels_for_narrow_windows(self):
+        script = (server.STATIC / "app.js").read_text(encoding="utf-8")
+        style = (server.STATIC / "app.css").read_text(encoding="utf-8")
+        for label in ('"All"', '"Agent (approved)"', '"Agent (not approved)"'):
+            self.assertIn(label, script)
+        self.assertNotIn("Agent alone", script)
+        self.assertIn("max-width:1699px", style, "the short labels show below 1700 px")
 
     def test_asks_in_its_own_dialog_never_the_browsers(self):
         script = (server.STATIC / "app.js").read_text(encoding="utf-8")

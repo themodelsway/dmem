@@ -196,9 +196,12 @@ def _close(conn: sqlite3.Connection, project_id: str, decision_id: str, at: str)
 
 
 def _confirmed(conn: sqlite3.Connection, event: Event) -> None:
-    """Mark the decision reviewed; the supersedes it was waiting on now take effect (unless it was retracted)."""
+    """Mark the decision reviewed and, for an agent's decision nobody approved, record the user as its approver (the
+    user's check is the approval); the supersedes it was waiting on now take effect (unless it was retracted)."""
     decision_id, pid = event["data"]["id"], event["project"]
-    conn.execute("UPDATE decisions SET review = 'confirmed' WHERE id = ? AND project_id = ?", (decision_id, pid))
+    conn.execute("""UPDATE decisions SET review = 'confirmed',
+        approved_by = CASE WHEN decided_by LIKE 'agent%' AND approved_by IS NULL THEN 'user' ELSE approved_by END
+        WHERE id = ? AND project_id = ?""", (decision_id, pid))
     _history(conn, decision_id, event, {"kind": "confirmed"})
     row = conn.execute("SELECT status FROM decisions WHERE id = ? AND project_id = ?", (decision_id, pid)).fetchone()
     if row and row[0] != "retracted":

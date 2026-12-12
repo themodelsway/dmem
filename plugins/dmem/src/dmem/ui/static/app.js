@@ -6,7 +6,10 @@ const CONCERNS = [["scalability", "Scalability"], ["performance", "Performance"]
 const KNOWN_CONCERNS = new Set(CONCERNS.map(([c]) => c));
 const SCOPE = { tech: ["Generic", "generic", "A technology or practice choice that other projects can learn from"],
                 project: ["Project-specific", "specific", "About this project's product or domain; it stays in its project"] };
-const BY = { user: "User", approved: "Agent, approved by the user", agent: "Agent alone" };
+const BY = { user: "User", approved: "Agent (approved by user)", agent: "Agent (not approved by user)" };
+const BY_SHORT = { approved: "Agent (approved)", agent: "Agent (not approved)" };   // shown below 1700 px, see app.css
+const BY_TIP = { user: "You decided it", approved: "The agent proposed it and you approved it",
+  agent: "The agent decided and recorded it on its own; you have not approved it" };
 const STATUSES = [["", "In effect"], ["ended", "No longer in effect"], ["superseded", "Superseded"],
   ["deprecated", "Deprecated"], ["retracted", "Retracted"], ["any", "All"]];
 const STATUS_TEST = { "": s => s === "accepted", ended: s => s !== "accepted", any: () => true };
@@ -94,6 +97,7 @@ function header() {
   const month = d => new Date(d.slice(0, 7) + "-01T00:00:00").toLocaleString("en", { month: "long", year: "numeric" });
   const span = dates.length ? `, ${month(dates[0])} to ${month(dates[dates.length - 1])}` : "";
   const kept = ROWS.filter(r => r.draft.status !== "retracted").length;
+  $("ovtitle").textContent = PROJECTS.length === 1 ? "Project overview" : "Overview by project";
   $("tagline").textContent = `${kept} decisions from ${PROJECTS.length} project${PROJECTS.length === 1 ? "" : "s"}${span}`;
 }
 
@@ -532,7 +536,7 @@ async function go(view) {
 function render() {
   nav();
   segs("scope", "scope", [["", "All"], ["tech", "Generic", SCOPE.tech[2]], ["project", "Project-specific", SCOPE.project[2]]]);
-  segs("by", "by", [["", "Anyone"], ["user", "User"], ["approved", "Agent, approved"], ["agent", "Agent alone"]].map(([v, l]) => [v, l, BY[v]]));
+  segs("by", "by", [["", "All", "Every decision, whoever decided it"], ...Object.keys(BY).map(v => [v, BY_SHORT[v] ? `<span class="long">${BY[v]}</span><span class="short">${BY_SHORT[v]}</span>` : BY[v], BY_TIP[v]])]);
   matrix(); index(); const rows = results();
   if (state.sel !== null && !rows.some(r => r.id === state.sel))   // a decision the filters hide is not shown
     Object.assign(state, { sel: null, editing: null, action: null, msg: null });

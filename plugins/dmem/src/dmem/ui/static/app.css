@@ -22,7 +22,7 @@ button, input, select { font:inherit; color:inherit; }
 
 /* header: identity, search and the quick switches */
 header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--rule); }
-.bar { display:grid; grid-template-columns:auto 1fr auto; gap:20px; align-items:center; padding-top:14px; padding-bottom:14px; }
+.bar { display:grid; grid-template-columns:auto minmax(150px,1fr) auto; gap:20px; align-items:center; padding-top:14px; padding-bottom:14px; }
 .brand { font-weight:700; font-size:19px; letter-spacing:-.01em; }
 .brand span { display:block; font-weight:400; font-size:13px; color:var(--muted); letter-spacing:0; }
 .search { position:relative; }
@@ -34,6 +34,9 @@ header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:
 .seg { display:inline-flex; border:1.5px solid var(--rule); border-radius:9px; overflow:hidden; background:var(--panel); }
 .seg button { border:0; background:none; padding:7px 12px; cursor:pointer; font-size:14px; color:var(--muted); white-space:nowrap; }
 .seg button + button { border-left:1px solid var(--rule); }
+.seg .short { display:none; }                       /* the full label needs room: below 1700 px the short form shows (the tooltip has the full text) */
+@media (max-width:1699px) { .seg .long { display:none; } .seg .short { display:inline; } }
+@media (max-width:1320px) { .seg button { padding:7px 8px; font-size:13px; } .switches { gap:8px; } .bar { gap:14px; } }
 .seg button[aria-pressed=true] { background:var(--accent); color:var(--panel); }
 
 /* overview: the concern by project matrix, and the topic index */

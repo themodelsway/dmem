@@ -95,7 +95,7 @@ object or a list.
 | `why` | yes | the reason, at most 280 characters |
 | `decided_by` | yes | `user`, `agent` or `agent/<model>` (lowercase letters, digits, dots and hyphens) |
 | `topics` | yes | 1 to 6 keys: lowercase words joined by `-`, nested with `/` (`area-a/item-a`); the first is the primary topic |
-| `approved_by` | no | `user`, when the agent proposed and the user approved |
+| `approved_by` | no | `user`, when the agent proposed and the user approved; `dmem confirm` (or Confirm in the browser) also sets it for an agent's decision that had no approver |
 | `scope` | no | `tech` (other projects may learn from it) or `project` (business, product or domain); default `project` |
 | `consequences` | no | what follows from it, at most 300 characters |
 | `rejected` | no | the alternatives considered, at most 3, each at most 80 characters |
