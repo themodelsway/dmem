@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 from pathlib import Path
 
@@ -14,7 +15,7 @@ OLD_EVENTS = "CREATE TABLE events(seq INTEGER PRIMARY KEY, id TEXT, v INTEGER, a
 def old_store(path: Path, rows: list[tuple[str, str, str, str | None, dict]], meta: dict | None = None) -> None:
     """An earlier-layout store holding these events (id, at, type, subject, data)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.execute(OLD_EVENTS)
         conn.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
         conn.executemany("INSERT INTO events(id, v, at, type, subject, data) VALUES(?, 1, ?, ?, ?, ?)",

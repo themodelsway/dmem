@@ -2,7 +2,8 @@
 
 The curate-decisions skill tidies a project's decision memory on request: it reviews unreviewed decisions, deletes
 what is no longer needed, merges duplicate topics and links a project whose folder moved. The browser (`dmem ui`,
-in the [manual](../manual.md#ui)) does the same with buttons, across every project. This page explains how curating
+in the [manual](../manual.md#ui)) reviews, edits, retracts and permanently deletes decisions with buttons, across
+every project; merging topics and linking a moved folder are done only here. This page explains how curating
 works, then lists the commands it uses.
 
 ## How to use it
@@ -25,14 +26,14 @@ would go. The agent shows you the list and asks; only after a clear yes does it 
 approved. A backup is taken first. That backup still holds a copy, and so may older backups and exported files: to
 remove every copy, delete those too. Retracting is different: it hides a decision and keeps it.
 
-**Topics.** When two topic keys mean the same thing, the agent asks which to keep and moves every decision to it;
-each decision's history keeps the change.
+**Topics.** When two topic keys mean the same thing, the agent asks which to keep and renames the other key, and its
+subtopics, on this project's decisions; each decision's history keeps the change.
 
-**Moved folders.** A moved or recloned folder is a new path, so it is a new project until it is linked. When the
+**Moved folders.** A moved or recloned folder is a new path, so it is a new workspace with no decisions until it is
+linked to its project. When the
 other folder still exists (another clone), the agent links the new one to it. When the old folder is gone, the
 agent cannot link it: it asks you to run `dmem project link` in your own terminal, which asks you to type the
-project's name to confirm (see [`project`](../manual.md#project)). Moving or merging whole projects is done in the
-browser.
+project's name to confirm (see [`project`](../manual.md#project)).
 
 ## Commands it uses
 

@@ -1,6 +1,6 @@
 # dmem manual
 
-dmem gives Claude Code and Codex four skills and two session hooks for a memory of the decisions made in your
+dmem gives Claude Code and Codex four skills and three session hooks for a memory of the decisions made in your
 projects. Requests use plain language, and the skills run the commands; typing a command is never required. Each
 guide describes the workflow first and then the commands it uses.
 
@@ -25,7 +25,8 @@ subcommand's help ends with an example.
   `PLUGIN_FOLDER` is the installed plugin's folder (the one holding `pyproject.toml`). Put the path in quotes, since
   it may contain spaces. The first run creates the plugin's environment, which needs [uv](https://docs.astral.sh/uv/)
   and may need the network once.
-- **Any folder:** `--cwd DIR` answers for the project of `DIR` instead of the current folder.
+- **Another folder:** on the commands that accept `--cwd DIR`, it names the workspace to work on instead of the
+  current folder.
 
 Conventions shared by all commands:
 
@@ -96,7 +97,7 @@ every project.
 | `dmem project list` | `--cwd DIR`, `--format json\|text` | This project and the referred projects used here, with their sharing and decision counts; names any referred project left out on this run, with the reason. |
 | `dmem project show P` | `--cwd DIR`, `--format json\|text` | One project, `P` (this one or a referred one, by name or id): every folder bound to it, or for a referred project only the folder this workspace refers to; also lists referred projects left out on this run. |
 | `dmem project set P sharing tech\|none` | `--cwd DIR` | Change this project's sharing. `none` keeps its decisions out of every other project from that moment; `tech` shares its technology decisions again with the workspaces that refer to it. Only this workspace's own project can be changed; a referred project is changed from its own folder. |
-| `dmem project link FOLDER` | `--cwd DIR`, `--format json\|text` | Make this workspace use the project of another folder (a new path is otherwise a new project). The other folder must be a set-up workspace this session can read, such as another clone. For a moved folder whose old path is gone, run it in your own terminal: dmem cannot check a folder that is gone, so it asks you to type the project's name, then releases the old path, so a checkout made there later is a new project. From an agent's shell, which has no terminal, it is refused. It is also refused when this workspace is already a project with decisions; move or merge projects in the browser. |
+| `dmem project link FOLDER` | `--cwd DIR`, `--format json\|text` | Make this workspace use the project of another folder (a new path is otherwise a new project). The other folder must be a set-up workspace this session can read, such as another clone. For a moved folder whose old path is gone, run it in your own terminal: dmem cannot check a folder that is gone, so it asks you to type the project's name, then releases the old path, so a checkout made there later is a new project. From an agent's shell, which has no terminal, it is refused. It is also refused when this workspace is already a project with decisions. |
 
 ### `export`
 
@@ -130,8 +131,8 @@ The browser has three views:
   The "Decided by" switch offers All, User, "Agent (approved by user)" (the agent proposed it and you approved it) and
   "Agent (not approved by user)" (the agent decided and recorded it on its own). In a window narrower than 1700 pixels
   the two agent buttons read "Agent (approved)" and "Agent (not approved)"; their tooltips give the full wording.
-- **To review:** decisions an agent drew from past conversations that nobody has checked yet. Confirm, edit or
-  retract each one, or several together.
+- **To review:** decisions an agent drew from past conversations that nobody has checked yet. Open one to edit,
+  confirm or retract it, or select several to confirm or retract them together.
 - **Clean up:** decisions no longer in effect, optionally only those decided before a date, to delete permanently.
   The page asks first, then removes them as `dmem prune ID... --apply` does, after one backup, which it names. That
   backup holds a copy, and so may older backups and exported files. Any decision can also be deleted permanently
@@ -210,13 +211,13 @@ Claude Code and Codex read the same `hooks/hooks.json`. Its commands name the pl
 Claude Code plugins. The hooks run only where the plugin is installed on your computer, not in a cloud session.
 
 The plugin's hooks run a small script with the first `python3` on the path (3.9 or newer). Codex runs a plugin's
-bundled hooks only after you trust them, so a Codex user trusts the dmem hooks once after installing; Claude Code
+bundled hooks only after you trust them, so a Codex user trusts the dmem hooks in `/hooks` after installing, and again when an update changes one; Claude Code
 runs them once the plugin is enabled. The hooks are run by the agent host, not by the agent, so they work under the
 host's hook permissions rather than the agent's sandbox. The script reads only cache files and never opens the
 database or runs git. It tells the session's project by the same rule as the commands and prints nothing when no
 project is bound there, or when it has nothing useful to say:
 
-- **Session start:** two lines: the project and how many decisions it has, and a line naming the recall and capture
+- **Session start:** when the project has decisions, two lines: the project and how many decisions it has, and a line naming the recall and capture
   skills. No decision is listed, to keep the session's context small; the agent looks decisions up when it needs them.
 - **Each prompt:** when the prompt names a topic of this project's decisions, up to 3 lines with the topic, the
   count and the ids. Other projects' topics are never hinted: the hooks cannot tell which referred projects the
@@ -229,6 +230,7 @@ bound folders and their project ids; no names, decisions or topics) and `brief/<
 decision count and topics). The caches are eventually consistent: when two commands refresh at the same moment, the
 next command in that project corrects them. `dmem rebuild --all` and `dmem restore` clear them, and they can be deleted at any time.
 
-To keep the skills but turn off the brief and hints: in Codex, do not trust the dmem hooks; in Claude Code,
-`"disableAllHooks": true` in settings turns off every hook, dmem's included. The harvest queue then stays empty, and
-harvest still finds sessions in the agents' own history.
+To keep the skills but turn off the brief and hints: in Codex, do not trust the dmem hooks, or turn them off one by one
+in `/hooks`; in Claude Code, `"disableAllHooks": true` in settings turns off every hook, dmem's included. The harvest
+queue then gets no new entries (those already queued stay), and harvest still finds sessions in the agents' own
+history.

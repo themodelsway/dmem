@@ -64,8 +64,8 @@ dmem record draft.json
 and stores nothing. It lists the accepted decisions closest to it, best first, at most `--budget N` (default 5),
 each with a `match`: `score` from 0 to 1, `same_problem` (the same problem statement, after case and spacing),
 `text` (word match relative to the best), `topics` (topic overlap, parents counted at half weight) and
-`shared_topics`. Decisions on the same problem are always looked up and listed first, so the budget never drops
-one. Every text match is scored, however old. It gives evidence, not a verdict: the agent reads the close ones with
+`shared_topics`. Decisions on the same problem are always looked up and listed first, so a closer word match never
+pushes one out; the budget still caps the list. Every text match is scored, however old. It gives evidence, not a verdict: the agent reads the close ones with
 `dmem show` before recording. Options: `--budget N`, `--cwd DIR`, `--format json|text`, `--refer-other-projects
 NAMES` (see [Referred projects](../manual.md#referred-projects)).
 

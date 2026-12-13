@@ -15,8 +15,8 @@ source, and how many characters. The count is all the agent sees at that point. 
 project for the first time, the agent asks, giving that count. It goes on only after a yes. Later harvests in the
 same project read only what is new, and the agent states the estimate in one line.
 
-**Reading.** The agent reads windows in batches of 10. Each window holds at most 1,500 characters, with secrets
-already replaced (keys, tokens, passwords, email addresses, long hex strings) and the home folder shown as `~`. It
+**Reading.** The agent reads windows in batches of 10. Each window holds at most 1,500 characters, with recognizable
+secrets already replaced (keys, tokens, passwords, email addresses, long hex strings) and the home folder shown as `~`. It
 keeps only lasting decisions (a choice of technology, design, convention or rule that should guide later work) and
 skips one-off fixes and anything still open. Each decision is written in the agent's own words, dated by its window
 and marked with who decided, from the kind of moment: a rule you stated, an answer to a question, an approved plan

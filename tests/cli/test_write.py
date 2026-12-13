@@ -2,6 +2,7 @@
 import json
 import shutil
 import sqlite3
+from contextlib import closing
 import time
 from pathlib import Path
 from unittest import mock
@@ -35,8 +36,19 @@ class RecordTests(CliCase):
                 code, _, err = self.dmem("record", "-", "--cwd", self.a, stdin=json.dumps(raw))
                 self.assertEqual(code, 1)
                 self.assertIn(message, err)
-        with sqlite3.connect(base.db_path()) as conn:
+        with closing(sqlite3.connect(base.db_path())) as conn, conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM decisions").fetchone()[0], 0)
+
+    def test_broken_referral_settings_do_not_fail_a_stored_change(self):
+        (self.a / ".dmem" / "config.toml").write_text("[referred-projects\nbroken =\n", encoding="utf-8")
+        item = self.record(self.a)
+        for argv in (("edit", item["short"], "why", "A clearer reason."), ("confirm", item["short"]),
+                     ("deprecate", item["short"]), ("retract", item["short"])):
+            with self.subTest(command=argv[0]):
+                out = self.json_of(*argv, "--cwd", self.a)
+                self.assertEqual(out["items"][0]["id"], item["id"])
+        with closing(sqlite3.connect(base.db_path())) as conn, conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM decisions").fetchone()[0], 1)
 
     def test_month_precision_and_normalized_topics(self):
         item = self.record(self.a, decided_at="2026-05", topics=["AREA-A/Item B"])

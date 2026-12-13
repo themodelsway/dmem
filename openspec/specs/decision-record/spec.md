@@ -72,6 +72,13 @@ When `dmem record -` receives a JSON array, it SHALL validate every item first. 
 - **WHEN** an array of 3 drafts has a too-long title in item 2
 - **THEN** no decision is stored and stderr has a line starting `[2] title is`
 
+### Requirement: A stored change is reported as stored
+After `record`, `edit`, `deprecate`, `retract`, `link` or `confirm` stores its change, the command SHALL print the changed decisions of this project and exit 0, without reading the workspace's referral settings, so that a settings file it cannot parse never reports a stored change as an error.
+
+#### Scenario: Broken referral settings
+- **WHEN** the workspace's `.dmem/config.toml` cannot be parsed and `dmem record` stores a valid draft
+- **THEN** the command prints the new decision and exits 0, and the decision is stored once
+
 ### Requirement: Decided-by values
 `decided_by` SHALL be `user`, `agent`, or `agent/<model>`, where `<model>` is a short lowercase name of the model the agent ran (letters, digits, dots and hyphens, at most 40 characters). `approved_by` MAY be `user`, and only when an agent decided: the agent proposed and the user approved. Any other value SHALL be refused, with a message that lists the allowed values.
 

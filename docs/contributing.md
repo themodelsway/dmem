@@ -28,8 +28,8 @@ This is for local testing.
 
 - **One session in Claude Code:** `claude --plugin-dir plugins/dmem` loads the four skills and the hooks for that
   session only. Start it from the repository root, so `CLAUDE.md` and the OpenSpec skills stay loaded too.
-- **Codex:** add the repository folder as a plugin marketplace (it carries `.agents/plugins/marketplace.json`),
-  install `dmem` from it and trust its hooks when Codex lists them.
+- **Installed, in Claude Code or Codex:** follow the README's install steps, which register the repository as the
+  `dmem-dev` marketplace and install `dmem@dmem-dev`; in Codex, trust its hooks in `/hooks`.
 
 Never test against your real agent configuration: use a throw-away `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and a
 throw-away `DMEM_HOME`. The repository's catalogs are named `dmem-dev`, so adding the repository as a marketplace

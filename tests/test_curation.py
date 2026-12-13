@@ -1,5 +1,6 @@
 """curation spec: prune and topic merge (`dmem/curation.py`)."""
 import sqlite3
+from contextlib import closing
 import unittest
 from unittest import mock
 
@@ -13,7 +14,7 @@ PHRASE = "zebra-crossing-phrase"
 class PruneTests(CliCase):
     def project_events(self, folder):
         project_id = self.json_of("recall", "--cwd", folder)["project"]["id"]
-        with sqlite3.connect(base.db_path()) as conn:
+        with closing(sqlite3.connect(base.db_path())) as conn, conn:
             return [(r[0], r[1]) for r in conn.execute("SELECT type, data FROM events WHERE project_id = ? ORDER BY seq",
                                                       (project_id,))]
 
@@ -45,7 +46,7 @@ class PruneTests(CliCase):
         logged = self.project_events(self.a)
         self.assertNotIn(PHRASE, "".join(d for _, d in logged))
         self.assertEqual(logged[-1][0], "store.pruned")
-        with sqlite3.connect(base.db_path()) as conn:
+        with closing(sqlite3.connect(base.db_path())) as conn, conn:
             self.assertNotIn(PHRASE, " ".join(str(r) for r in conn.execute("SELECT * FROM decisions")))
         self.assertEqual([i["title"] for i in self.json_of("recall", "--cwd", self.a)["items"]], ["Kept"])
         self.assertEqual([i["title"] for i in self.json_of("recall", "--cwd", self.b, "--topic", "area-a")["items"]],
@@ -141,7 +142,7 @@ class PruneSafetyTests(CliCase):
     def test_the_log_is_append_only_again_afterwards(self):
         gone = self.retracted("Wrong")
         self.json_of("prune", gone["id"], "--apply", "--cwd", self.a)
-        with sqlite3.connect(base.db_path()) as conn, self.assertRaises(sqlite3.IntegrityError):
+        with closing(sqlite3.connect(base.db_path())) as conn, conn, self.assertRaises(sqlite3.IntegrityError):
             conn.execute("DELETE FROM events")
 
 

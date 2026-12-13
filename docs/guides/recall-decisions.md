@@ -15,7 +15,7 @@ before (a library, a design, a convention, a tool). It also answers plain questi
 
 **Defaults, not rules.** Earlier decisions guide the agent: it follows them, or departs from one on purpose and
 says why before going ahead. It cites the id of a decision that shapes what it proposes ("as decided in D-7F3K"). A
-superseded or deprecated decision is history; the agent follows its replacement. When nothing relevant is found,
+superseded decision is history and the agent follows its replacement; a deprecated one no longer applies. When nothing relevant is found,
 the agent goes on without mentioning the memory.
 
 **How it looks.** The agent runs two or three short searches (your words, the words a stored title would likely use,

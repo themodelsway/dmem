@@ -1,6 +1,7 @@
 # dmem data structures
 
-All of dmem's data is in one SQLite database in the data home, which is outside your projects and outside the
+dmem's decisions and their history are in one SQLite database in the data home, next to its settings, backups, the
+hooks' caches and the harvest queue (table below). The data home is outside your projects and outside the
 repository, so nothing personal is committed. This page describes what is stored where, the shape of each record
 and which command writes it. Examples use made-up values. The commands are in [manual.md](../manual.md).
 
@@ -16,7 +17,7 @@ Rules that hold for all data:
 
 | Where | Holds | Written by |
 |---|---|---|
-| `~/.dmem/dmem.sqlite` (or `$DMEM_HOME`) | every project's events, the derived tables and the harvest progress | every command that changes data, and the browser |
+| `~/.dmem/dmem.sqlite` (or `$DMEM_HOME/dmem.sqlite`) | every project's events, the derived tables and the harvest progress | every command that changes data, and the browser |
 | `~/.dmem/config.json` | settings: ranking weights and how many backups to keep | `dmem init` writes the defaults; you may edit it |
 | `~/.dmem/backups/<timestamp>/` | copies of the database | `dmem backup`, and before `restore` and `prune --apply` |
 | `~/.dmem/cache/` | the files the hooks read: `index.json` and `brief/<project id>.json` | every command; safe to delete |
@@ -102,7 +103,7 @@ object or a list.
 | `decided_at` | no | when it was decided: `2026-05`, `2026-05-03` or an ISO time with a time zone; default now |
 | `precision` | no | `exact`, `day` or `month`; only coarser than `decided_at` itself |
 | `thread` | no | the thread it belongs to (one line, at most 120 characters); default the workspace's branch when it is not `main` or `master`, else `general` |
-| `actors` | no | who took part: `{"kind": "human"\|"agent", "name": "...", "model": "..."}` |
+| `actors` | no | who took part, a list: `[{"kind": "human"\|"agent", "name": "...", "model": "..."}]`; `model` is optional |
 | `source` | no | where it came from, a pointer only: `{"kind": "manual"\|"claude-transcript"\|"codex-session"\|"memory"\|"doc"\|"openspec", "ref": "...", "hash": "..."}`; default `manual` |
 | `links` | no | earlier decisions of this project: `[{"kind": "supersedes"\|"depends_on"\|"reaffirms", "to": "D-7F3K"}]` |
 | `problem_id` | no | the id of an existing problem to answer, instead of matching the statement |

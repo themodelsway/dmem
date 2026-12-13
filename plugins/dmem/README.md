@@ -9,15 +9,15 @@ the repository's `README.md` and `docs/`.
 - `skills/`: the four skills. `recall-decisions` looks up earlier decisions before a choice; `capture-decision`
   records one once a choice is settled; `harvest-decisions` imports the decisions already made in a project from its
   history, as unreviewed; `curate-decisions` reviews, prunes, merges topics and links a moved folder.
-- `hooks/`: a session brief at start, a one-line pointer on prompts that name a decided topic, and the harvest queue
-  at session end. The script uses only the standard library and needs `python3` 3.9 or newer on the path.
+- `hooks/`: three hooks: a short note at session start when the project has decisions, up to three one-line
+  pointers on prompts that name a decided topic, and the harvest queue at session end. The script uses only the standard library and needs `python3` 3.9 or newer on the path.
 - `src/`, `pyproject.toml`, `.python-version`: the `dmem` command the skills run.
 
 ## Installing
 
-dmem is not yet listed in the themodelsway marketplace. Until it is, load this folder from a checkout: in Claude
-Code, `claude --plugin-dir PATH-OF-THIS-FOLDER`; in Codex, add the repository as a plugin marketplace, install
-`dmem` and trust its hooks. The repository's `README.md` has the steps.
+dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout: register the
+repository as the `dmem-dev` marketplace and install `dmem@dmem-dev`, in Claude Code or Codex (in Codex, also trust
+its hooks in `/hooks`). In Claude Code, `claude --plugin-dir "PATH-OF-THIS-FOLDER"` loads it for one session only. The repository's `README.md` has the steps.
 
 ## Privacy
 

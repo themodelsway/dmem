@@ -2,7 +2,7 @@
 
 These commands show what dmem holds for a project from the command line. They leave stored decisions unchanged, can
 be run in any order once a project is set up, and use no AI. The one exception to display-only output is
-`dmem export` with `-o`, which writes a file and replaces one with the same name.
+`dmem export` with `-o`, which writes a file and replaces one with the same name; `dmem ui`, at the end, also lets you change decisions.
 
 The four skills run these commands on request, from plain questions (see [manual.md](manual.md)). Running a command
 directly shows the same information the skill uses.
@@ -60,7 +60,7 @@ agent proposed and you approved). A line ending in `(reference only: <project>)`
 
 ## Plain-language requests
 
-The same information, asked of the agent:
+Asked of the agent instead (the last two change data):
 
 - "What did we decide about retries?"
 - "Why did we choose option A for sync?"

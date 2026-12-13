@@ -9,8 +9,12 @@ from dmem.cli import args as shared
 
 
 def _respond(args: argparse.Namespace, kind: str, decision_ids: list[str], **extra: Any) -> None:
-    """Print the changed decisions as listing items (with any extra fields, such as a note)."""
-    with queries.reading(shared.folder(args)) as view:
+    """Print the changed decisions as listing items (with any extra fields, such as a note).
+
+    A change is always to this project's own decisions, so the response reads no referral settings: a broken
+    `.dmem/config.toml` must not turn a change already stored into an error (and a repeated, duplicate write).
+    """
+    with queries.reading(shared.folder(args), refer=[]) as view:
         rows = [queries.find(view, d) for d in decision_ids]
         shared.show(render.envelope(kind, view.project, queries.to_items(view, rows), **extra), args.format)
 
