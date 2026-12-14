@@ -15,9 +15,9 @@ the repository's `README.md` and `docs/`.
 
 ## Installing
 
-dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout: register the
-repository as the `dmem-dev` marketplace and install `dmem@dmem-dev`, in Claude Code or Codex (in Codex, also trust
-its hooks in `/hooks`). In Claude Code, `claude --plugin-dir "PATH-OF-THIS-FOLDER"` loads it for one session only. The repository's `README.md` has the steps.
+dmem is listed in the themodelsway marketplace: register `themodelsway/plugins` as a marketplace, then install
+`dmem@themodelsway`, in Claude Code or Codex. In Codex, set dmem up once from a terminal before trusting its hooks in
+`/hooks`. The repository's `README.md` has the steps.
 
 ## Privacy
 

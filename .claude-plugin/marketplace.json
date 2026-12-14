@@ -8,7 +8,7 @@
     {
       "name": "dmem",
       "source": "./plugins/dmem",
-      "description": "Remembers the technical decisions you make with your coding agent, per project, and brings the relevant ones back."
+      "description": "Decision memory for Claude Code and Codex: records the decisions you make with your agent along with their reasons, recalls them in later sessions, and lets you browse and edit them."
     }
   ]
 }

@@ -24,16 +24,30 @@ repository: it gives `init` a `--cwd`.
 
 ## Installing the plugin from a checkout
 
-This is for local testing.
+This is for trying changes before they are published. The repository carries its own catalogs, named `dmem-dev`, so
+adding it never replaces the published `themodelsway` marketplace.
 
 - **One session in Claude Code:** `claude --plugin-dir plugins/dmem` loads the four skills and the hooks for that
   session only. Start it from the repository root, so `CLAUDE.md` and the OpenSpec skills stay loaded too.
-- **Installed, in Claude Code or Codex:** follow the README's install steps, which register the repository as the
-  `dmem-dev` marketplace and install `dmem@dmem-dev`; in Codex, trust its hooks in `/hooks`.
+- **Installed, in Claude Code or Codex:** set `DMEM_CHECKOUT` to the full path of the checkout (the quotes keep a
+  path with spaces in one piece), then:
+
+| Step | Claude Code | Codex |
+|---|---|---|
+| Register the checkout | `claude plugin marketplace add "$DMEM_CHECKOUT"` | `codex plugin marketplace add "$DMEM_CHECKOUT"` |
+| Install the plugin | `claude plugin install dmem@dmem-dev` | `codex plugin add dmem@dmem-dev` |
+| Pick up later changes | `claude plugin uninstall dmem@dmem-dev`, then install it again | `codex plugin add dmem@dmem-dev` again |
+
+`claude plugin update` does nothing while the version number stays the same, hence the reinstall. In Codex, follow
+the README's [Install on Codex](../README.md#install-on-codex) setup steps with `dmem-dev` in place of
+`themodelsway`: set dmem up from a terminal before trusting the hooks.
+
+Keep only one copy of dmem enabled. With both `dmem@dmem-dev` and `dmem@themodelsway` installed, every hook runs
+twice: the hints come twice and each session is queued twice. To go back to the published plugin, remove the
+checkout copy first (`claude plugin uninstall dmem@dmem-dev`, or `codex plugin remove dmem@dmem-dev`).
 
 Never test against your real agent configuration: use a throw-away `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and a
-throw-away `DMEM_HOME`. The repository's catalogs are named `dmem-dev`, so adding the repository as a marketplace
-never replaces the published `themodelsway` marketplace.
+throw-away `DMEM_HOME`.
 
 ## Layout
 

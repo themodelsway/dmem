@@ -26,8 +26,8 @@ conversation, decides what counts as a decision and writes the records. dmem its
                          └──────────────────────────────────┘
 ```
 
-Status: in development. The `dmem` command, the four skills, the session hooks and the browser work; dmem is not yet
-listed in the themodelsway marketplace.
+Status: in development. dmem is listed in the themodelsway marketplace; the `dmem` command, the four skills, the
+session hooks and the browser work.
 
 **Where to go next**
 
@@ -126,29 +126,29 @@ Not supported: Codex on Windows, the Codex IDE extension and hosted (cloud) Code
 
 The first use needs the network once, to download Python and the packages ([What setup installs](#what-setup-installs)).
 
-## Install on Claude Code
+Installation has two steps in either agent. dmem is listed in the themodelsway marketplace, which is its own
+repository, so the marketplace is first registered in the agent, and dmem is then installed from it. Three names are
+involved: `themodelsway/plugins` is the GitHub repository of the marketplace, `themodelsway` is the marketplace and
+`dmem` is the plugin. `themodelsway/dmem` (this repository) holds the plugin's code and documentation. Cloning is not
+needed; installing from a checkout, to try unpublished changes, is in
+[docs/contributing.md](docs/contributing.md#installing-the-plugin-from-a-checkout).
 
-dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout of this repository (its own catalog is named `dmem-dev`, so it never replaces the `themodelsway` marketplace):
+## Install on Claude Code
 
 ### macOS and Linux
 
-1. Clone the repository. In a terminal, set `DMEM_CHECKOUT` to the full path of the checkout, then register it as a
-   marketplace and install the plugin (the quotes keep a path with spaces in one piece):
-
-   ```sh
-   claude plugin marketplace add "$DMEM_CHECKOUT"
-   claude plugin install dmem@dmem-dev
-   ```
-
-2. Check: `claude plugin details dmem@dmem-dev`, or the Installed tab of `/plugin`, shows dmem installed and enabled.
-3. Start a new Claude Code session in your project folder.
-4. First request, for example:
+1. Marketplace registration, in Claude Code: `/plugin marketplace add themodelsway/plugins`
+2. Plugin installation: `/plugin install dmem@themodelsway`. When asked for a scope, choose user scope ("install for
+   you"), so dmem works in every folder. The terminal equivalent is
+   `claude plugin install dmem@themodelsway --scope user`.
+3. Check: `claude plugin details dmem@themodelsway`, or the Installed tab of `/plugin`, shows dmem installed and
+   enabled, with four skills and three hooks.
+4. Start a new Claude Code session in your project folder.
+5. First request, for example:
    > Use the decision memory to record that this project keeps two retry attempts.
 
    The skill sets up the memory first and says so in one line, then records the decision and gives its id. In a new
    session, "What did we decide about retries?" brings it back.
-
-To try the checkout for one session only, without installing it: `claude --plugin-dir "$DMEM_CHECKOUT/plugins/dmem"`.
 
 ### Windows
 
@@ -165,45 +165,59 @@ uv and `python3` are prerequisites on Windows as on the other systems ([Before y
 - **Skills installed:** `recall-decisions`, `capture-decision`, `harvest-decisions` and `curate-decisions`.
 - **Hooks installed:** session start, each prompt, and session end. Claude Code runs them once the plugin is
   enabled; `"disableAllHooks": true` in settings turns off every hook, dmem's included.
+- **Update:** in a terminal, `claude plugin marketplace update themodelsway`, then
+  `claude plugin update dmem@themodelsway`. A new session applies it.
+- **Remove:** `/plugin uninstall dmem@themodelsway`. Your decisions in `~/.dmem` are left alone.
 
 ## Install on Codex
 
-dmem is not yet listed in the themodelsway marketplace. Until it is, install it from a checkout of this repository (its own catalog is named `dmem-dev`, so it never replaces the `themodelsway` marketplace):
+Codex support is for the Codex command line on macOS and Linux, running locally. Codex runs commands in a sandbox
+that, by default, cannot write outside the folder you started it in, so dmem is set up once from your own terminal
+before its first use in Codex. Do the steps in this order: setting dmem up changes files in the installed plugin
+folder, and Codex asks you to review the hooks again whenever those files change.
 
-1. Clone the repository. In a terminal, set `DMEM_CHECKOUT` to the full path of the checkout, then register it as a
-   marketplace (it carries `.agents/plugins/marketplace.json`) and install the plugin:
+1. In a terminal, register the marketplace and install the plugin:
 
    ```sh
-   codex plugin marketplace add "$DMEM_CHECKOUT"
-   codex plugin add dmem@dmem-dev
+   codex plugin marketplace add themodelsway/plugins
+   codex plugin add dmem@themodelsway
+   codex plugin list --marketplace themodelsway
    ```
 
-2. Check: `codex plugin list --marketplace dmem-dev` shows dmem installed.
-3. Start `codex` in your project folder, open `/hooks` and trust the three dmem hooks. Codex may ask again after an
-   update changes a hook. Without the hooks there is no brief, no hints and no harvest queue; the skills work either
-   way.
-4. First request: the same as for Claude Code.
+   The last command shows dmem installed and enabled.
+2. Set dmem up from the same terminal, in your project folder. The plugin folder is
+   `~/.codex/plugins/cache/themodelsway/dmem/VERSION` (under `CODEX_HOME` instead of `~/.codex` if you set it);
+   `ls ~/.codex/plugins/cache/themodelsway/dmem/` shows the version.
 
-Codex runs commands in a sandbox that, by default, cannot write outside the folder you started it in. The skills run
-dmem through uv, so a dmem command in Codex writes to two places outside your project: dmem's data in `~/.dmem` and
-uv's cache (`uv cache dir` prints where it is). The first run also creates the plugin's Python environment (`.venv`
-in the installed plugin folder, under `~/.codex/plugins/cache/`) and downloads Python and packages, which the sandbox
-blocks. So set dmem up once from your own terminal, then allow the two folders:
+   ```sh
+   uv run --project "PLUGIN-FOLDER" dmem init
+   ```
 
-1. In a terminal, in your project folder: `uv run --project "PLUGIN-FOLDER" dmem init`, where `PLUGIN-FOLDER` is
-   `~/.codex/plugins/cache/dmem-dev/dmem/VERSION` (`ls ~/.codex/plugins/cache/dmem-dev/dmem/` shows the version).
-2. Add the full paths that `echo ~/.dmem` and `uv cache dir` print to `writable_roots` under
+   This creates the plugin's Python environment, downloads Python and the packages if needed, and creates dmem's
+   data folder. Run it outside Codex: the sandbox blocks all three.
+3. Allow the sandbox to write to the two folders a dmem command uses outside your project: dmem's data folder
+   (`echo "${DMEM_HOME:-$HOME/.dmem}"` prints it) and uv's cache (`uv cache dir` prints it). Run both commands in the
+   environment you start Codex from, and add the full paths they print to `writable_roots` under
    `[sandbox_workspace_write]` in `~/.codex/config.toml` (add them to the existing list if the table is already
-   there; never add a second table), or approve each request when Codex asks.
+   there; never add a second table). If your configuration uses named permission profiles (`default_permissions`
+   and `[permissions]` tables) instead, grant the two folders in the profile you use; the two kinds of settings do
+   not combine. You can also approve each request when Codex asks.
+4. Start `codex` in your project folder and check the setup by asking it to run
+   `uv run --project "PLUGIN-FOLDER" dmem status --setup`, which prints `ok`.
+5. Start a new session, open `/hooks` and trust the three dmem hooks. Without them there is no brief, no hints and
+   no harvest queue; the skills work either way.
+6. First request: the same as for Claude Code.
 
-An update installs the plugin in a new version folder, so repeat step 1 after updating.
+- **Update:** `codex plugin marketplace upgrade themodelsway`, then `codex plugin add dmem@themodelsway`. An update
+  installs the plugin in a new version folder, so repeat steps 2, 4 and 5 for it, in that order.
+- **Remove:** `codex plugin remove dmem@themodelsway`. Your decisions in `~/.dmem` are left alone.
 
 ## Troubleshooting
 
 - **Plugin command unavailable:** `claude plugin --help` or `codex plugin --help` does not list it, so the agent is
   too old. Update it and try again.
 - **dmem skills missing from the session:** check that dmem is installed and enabled (`claude plugin details
-  dmem@dmem-dev`, or `codex plugin list --marketplace dmem-dev`), start a new session, and name the decision memory
+  dmem@themodelsway`, or `codex plugin list --marketplace themodelsway`), start a new session, and name the decision memory
   in the request.
 - **"The decision memory needs the uv tool":** install [uv](https://github.com/astral-sh/uv), then start a new
   session.

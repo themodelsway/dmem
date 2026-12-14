@@ -32,11 +32,18 @@ Every runtime dependency SHALL have a lower and an upper version bound in the pl
 - **THEN** the test suite fails and names it
 
 ### Requirement: Marketplace catalogs for both agents
-The repository root SHALL hold a Claude Code catalog at `.claude-plugin/marketplace.json` and a Codex catalog at `.agents/plugins/marketplace.json`. Both catalogs SHALL carry the publisher's shared marketplace name, the same in both, and each lists one plugin, `dmem`, with source `./plugins/dmem`. The Codex entry SHALL carry an installation policy and a category.
+The repository root SHALL hold a Claude Code catalog at `.claude-plugin/marketplace.json` and a Codex catalog at `.agents/plugins/marketplace.json`. Each lists one plugin, `dmem`, with source `./plugins/dmem`. The Codex entry SHALL carry an installation policy and a category.
 
 #### Scenario: Catalog points at the plugin
 - **WHEN** either catalog is read
-- **THEN** the catalog carries the publisher's marketplace name and lists exactly one plugin named `dmem` whose source folder exists and holds a manifest
+- **THEN** it lists exactly one plugin named `dmem` whose source folder exists and holds a manifest
+
+### Requirement: Development catalog name
+Both catalogs SHALL be named `dmem-dev`, for installing from a checkout, so that adding this repository never replaces the publisher's `themodelsway` marketplace, which lives in its own repository and pins this repository's plugin folder at a commit.
+
+#### Scenario: Catalog name
+- **WHEN** either catalog is read
+- **THEN** its name is `dmem-dev`
 
 ### Requirement: Manifests carry one version
 The plugin folder SHALL hold a Claude Code manifest at `.claude-plugin/plugin.json` and a Codex manifest at `plugin.json`. Both SHALL carry the name `dmem`, a description, and the version from the plugin's `pyproject.toml`. No other manifest SHALL exist.
