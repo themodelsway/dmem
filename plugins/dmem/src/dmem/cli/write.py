@@ -90,7 +90,8 @@ def register(sub: Any) -> None:
     kinds.add_argument("--depends-on", dest="depends_on", metavar="OTHER", help="ID builds on OTHER")
     kinds.add_argument("--reaffirms", metavar="OTHER", help="ID confirms OTHER")
     p.set_defaults(fn=cmd_link)
-    p = sub.add_parser("confirm", help="mark unreviewed decisions (such as harvested ones) as reviewed",
+    p = sub.add_parser("confirm", help="mark unreviewed decisions (such as harvested ones) as reviewed; for an agent's decision with no "
+                            "approver, this records you as its approver",
                        epilog="example: dmem confirm 7F3K 9Q2M")
     p.add_argument("ids", nargs="+", metavar="ID", help="the decisions (all or nothing)")
     p.set_defaults(fn=cmd_confirm)

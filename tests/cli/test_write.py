@@ -274,6 +274,14 @@ class ConfirmTests(CliCase):
         self.assertEqual(self.dmem("rebuild", "--all")[0], 0)
         self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["approved_by"], "user")
 
+    def test_an_older_database_gets_the_approver_on_first_open(self):
+        decision_id = self.unreviewed(self.a, decided_by="agent/model-a-1.2", approved_by=None)
+        self.json_of("confirm", decision_id, "--cwd", self.a)
+        with closing(sqlite3.connect(base.db_path())) as conn, conn:   # as version 2, before the rule, left it
+            conn.execute("UPDATE decisions SET approved_by = NULL WHERE id = ?", (decision_id,))
+            conn.execute("PRAGMA user_version = 2")
+        self.assertEqual(self.json_of("show", decision_id, "--cwd", self.a)["items"][0]["approved_by"], "user")
+
     def test_confirming_the_users_own_draft_adds_no_approver(self):
         decision_id = self.unreviewed(self.a, decided_by="user", approved_by=None)
         self.json_of("confirm", decision_id, "--cwd", self.a)

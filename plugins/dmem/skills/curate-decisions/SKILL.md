@@ -57,7 +57,8 @@ something fails, say in plain words what went wrong and what to do next.
 
 List them with `dmem recall --review unreviewed --format text`, read the unclear ones with `dmem show <ids>`, and ask
 the user which to keep. Then `dmem confirm D-7F3K D-9Q2M` for those kept and `dmem retract D-4HXA` for those that
-were recorded in error.
+were recorded in error. Confirming a decision the agent made on its own records the user as its approver, so
+say so when you ask.
 
 ## Prune: always a dry run first
 

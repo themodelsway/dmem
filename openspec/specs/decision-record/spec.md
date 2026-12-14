@@ -205,3 +205,7 @@ Confirming an unreviewed decision that an agent decided, and that has no approve
 #### Scenario: The user's own draft confirmed
 - **WHEN** an unreviewed decision with `decided_by: user` is confirmed
 - **THEN** `approved_by` stays empty
+
+#### Scenario: Confirmed before this rule
+- **WHEN** a database last opened by a version without this rule holds a confirmed agent decision with no approver
+- **THEN** the first command that opens it rebuilds the derived tables, and the decision shows `approved_by: user`

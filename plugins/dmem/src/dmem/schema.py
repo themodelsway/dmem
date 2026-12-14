@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Final
 
-VERSION: Final[int] = 2
+VERSION: Final[int] = 3   # 3: a replayed confirmation makes the user an agent decision's approver
 
 EVENTS: Final[str] = """
 CREATE TABLE IF NOT EXISTS events(
