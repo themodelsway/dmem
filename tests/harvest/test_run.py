@@ -30,6 +30,20 @@ class WindowsTests(HarvestCase):
         (found,) = self.windows(self.a)["windows"]
         self.assertEqual((found["signal"], found["source"]["kind"]), ("rule", "codex-session"))
 
+    def test_an_archived_codex_session_keeps_its_windows(self):
+        rule = {"type": "response_item", "timestamp": "2026-11-02T09:00:00Z",
+                "payload": {"type": "message", "role": "user",
+                            "content": [{"type": "input_text", "text": "From now on, never use option B."}]}}
+        live = write_lines(self.codex / "sessions" / "2026" / "11" / "02" / "rollout-7.jsonl",
+                           [{"type": "session_meta", "payload": {"cwd": str(self.a)}}, rule])
+        write_lines(self.codex / "archived_sessions" / "rollout-8.jsonl",
+                    [{"type": "session_meta", "payload": {"cwd": str(self.b)}}, rule])
+        (before,) = self.windows(self.a)["windows"]
+        archived = self.codex / "archived_sessions" / live.name
+        live.rename(archived)
+        (after,) = self.windows(self.a)["windows"]
+        self.assertEqual(after["id"], before["id"])
+
     def test_memory_instructions_and_designs(self):
         from dmem.harvest import sources  # pylint: disable=import-outside-toplevel
         memory = self.claude / "projects" / sources.slug(str(self.a.resolve())) / "memory"

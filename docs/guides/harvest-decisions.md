@@ -32,8 +32,8 @@ none. What you keep is confirmed and what you reject is retracted; the rest stay
 
 **Where it looks.** Only the current project's history:
 
-- Claude Code conversations (under `CLAUDE_CONFIG_DIR`, default `~/.claude`) and Codex sessions (under
-  `CODEX_HOME`, default `~/.codex`) whose recorded working folder is one of the project's folders, or below one with
+- Claude Code conversations (under `CLAUDE_CONFIG_DIR`, default `~/.claude`) and Codex sessions, archived ones
+  included (under `CODEX_HOME`, default `~/.codex`), whose recorded working folder is one of the project's folders, or below one with
   no other git checkout in between. A conversation that records no working folder is left out, and a folder bound
   to another project is that project's.
 - The sessions queued by the hooks at session end.

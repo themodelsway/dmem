@@ -60,11 +60,15 @@ An agent memory folder SHALL count only when its folder holds at least one trans
 ### Requirement: Sources
 Windows SHALL come from:
 - Claude Code transcripts (`CLAUDE_CONFIG_DIR`, default `~/.claude`);
-- Codex sessions (`CODEX_HOME`, default `~/.codex`);
+- Codex sessions (`CODEX_HOME`, default `~/.codex`), from `sessions/` and `archived_sessions/`;
 - the sessions in the harvest queue;
 - the project's agent memory files;
 - `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` in the project's folder, by section;
 - OpenSpec `design.md` files in the project's folder, by decision heading.
+
+#### Scenario: Archived Codex session
+- **WHEN** a Codex rollout of this project is harvested, and Codex then moves it to `archived_sessions/`
+- **THEN** a later harvest still finds it under the same window ids, and gives no window again for those already done
 
 #### Scenario: Design decisions
 - **WHEN** the project has `openspec/changes/archive/2026-01-02-x/design.md` with two `### D…` headings

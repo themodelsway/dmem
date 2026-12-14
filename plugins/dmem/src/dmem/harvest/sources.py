@@ -231,11 +231,15 @@ def memory_owned(folder: Path, owner: Owner) -> bool:
 # ---------------------------------------------------------------- Codex
 
 def codex_sessions(owner: Owner) -> list[Path]:
-    """This project's Codex sessions: rollouts whose session_meta working folder the project owns."""
-    sessions = codex_root() / "sessions"
-    candidates = sorted(sessions.glob("**/rollout-*.jsonl")) if sessions.is_dir() else []
-    candidates += [p for p in queued_paths() if p.name.startswith("rollout-")]
-    return [p for p in dict.fromkeys(candidates) if owner(_codex_cwd(p))]
+    """This project's Codex sessions: rollouts whose session_meta working folder the project owns, archived ones
+    included. A rollout is named by its file name (its window ids are made from it), so one that Codex moved into
+    `archived_sessions` is still the same source, and a stale queued path to it is dropped."""
+    candidates: list[Path] = []
+    for folder in (codex_root() / "sessions", codex_root() / "archived_sessions"):
+        candidates += sorted(folder.glob("**/rollout-*.jsonl")) if folder.is_dir() else []
+    candidates += [p for p in queued_paths() if p.name.startswith("rollout-") and p.is_file()]
+    unique = {p.name: p for p in reversed(candidates)}   # the first place a name was found wins
+    return [p for p in unique.values() if owner(_codex_cwd(p))]
 
 
 def _codex_cwd(path: Path) -> str | None:
