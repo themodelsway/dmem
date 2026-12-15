@@ -217,8 +217,8 @@ host's hook permissions rather than the agent's sandbox. The script reads only c
 database or runs git. It tells the session's project by the same rule as the commands and prints nothing when no
 project is bound there, or when it has nothing useful to say:
 
-- **Session start:** when the project has decisions, two lines: the project and how many decisions it has, and a line naming the recall and capture
-  skills. No decision is listed, to keep the session's context small; the agent looks decisions up when it needs them.
+- **Session start:** two lines: the project and how many decisions it has (`no decisions yet` before the first), and a
+  line naming the recall and capture skills. No decision is listed, to keep the session's context small; the agent looks decisions up when it needs them.
 - **Each prompt:** when the prompt names a topic of this project's decisions, up to 3 lines with the topic, the
   count and the ids. Other projects' topics are never hinted: the hooks cannot tell which referred projects the
   session may read.

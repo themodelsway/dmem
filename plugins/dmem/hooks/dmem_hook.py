@@ -63,15 +63,17 @@ def project_of(cwd: str, index: dict[str, Any], home: Path) -> str | None:
 
 
 def session_start(cwd: str, home: Path) -> list[str]:
-    """Two lines for the session's project: that it has a decision memory, and when to use the skills. No decision
-    is listed, so the session's context holds only what it needs to know the memory is there."""
+    """Two lines for the session's project, even one with no decisions yet: that it has a decision memory, and when to
+    use the skills. No decision is listed, so the session's context holds only what it needs to know the memory is
+    there."""
     index = read_json(home / "cache" / "index.json") or {}
     project_id = project_of(cwd, index, home)
     brief = read_json(home / "cache" / "brief" / f"{project_id}.json") if project_id else None
-    if not brief or not brief.get("count"):
+    if not brief or not brief.get("name"):
         return []
-    count = brief["count"]
-    return [f"Decision memory for {brief['name']}: {count} decision{'s' if count != 1 else ''}.", SKILLS_LINE]
+    count = brief.get("count") or 0
+    tally = f"{count} decision{'s' if count != 1 else ''}" if count else "no decisions yet"
+    return [f"Decision memory for {brief['name']}: {tally}.", SKILLS_LINE]
 
 
 def words(text: str) -> set[str]:

@@ -92,10 +92,10 @@ See [docs/guides/curate-decisions.md](docs/guides/curate-decisions.md) and the [
 
 ### Session hooks
 
-Three hooks. At session start, when the project has decisions, two lines give their number and name the skills that
-use them. On a prompt that names a topic of the project's decisions, up to three one-line pointers to them. At
-session end, the session is queued for a later harvest. A hook prints nothing in a folder whose project it cannot
-tell for certain. See [Hooks and caches](docs/manual.md#hooks-and-caches).
+Three hooks. At session start in a set-up project, two lines give its number of decisions (none yet, at first) and
+name the skills that use them. On a prompt that names a topic of the project's decisions, up to three one-line
+pointers to them. At session end, the session is queued for a later harvest. A hook prints nothing in a folder whose
+project it cannot tell for certain. See [Hooks and caches](docs/manual.md#hooks-and-caches).
 
 ### Projects
 
@@ -144,11 +144,14 @@ needed; installing from a checkout, to try unpublished changes, is in
 3. Check: `claude plugin details dmem@themodelsway`, or the Installed tab of `/plugin`, shows dmem installed and
    enabled, with four skills and three hooks.
 4. Start a new Claude Code session in your project folder.
-5. First request, for example:
-   > Use the decision memory to record that this project keeps two retry attempts.
+5. First decision, stated as you normally would, for example:
+   > Let's keep two retry attempts: more only hides a real outage.
 
-   The skill sets up the memory first and says so in one line, then records the decision and gives its id. In a new
-   session, "What did we decide about retries?" brings it back.
+   The agent records settled decisions on its own (the capture-decision skill). In a folder not set up yet, the skill
+   sets up the memory first and says so in one line, then records the decision and gives its id; from then on each
+   session starts with a short note that the memory is there. To be sure the first one is recorded, name the memory:
+   "Use the decision memory to record that…". In a new session, "What did we decide about retries?" brings it
+   back.
 
 ### Windows
 
@@ -206,8 +209,15 @@ folder, and Codex asks you to review the hooks again whenever those files change
    `uv run --project "PLUGIN-FOLDER" dmem status --setup`, which prints `ok`.
 5. Start a new session, open `/hooks` and trust the three dmem hooks. Without them there is no brief, no hints and
    no harvest queue; the skills work either way.
-6. First request: the same as for Claude Code.
+6. First decision: the same as for Claude Code.
 
+### After installing on Codex
+
+- **Skills installed:** `recall-decisions`, `capture-decision`, `harvest-decisions` and `curate-decisions`. They work
+  without the hooks.
+- **Hooks installed:** session start, each prompt, and session end ([Session hooks](#session-hooks)). Codex runs them
+  only once you trust them in `/hooks`, and asks again whenever the plugin's files change: after setup and after
+  each update. To keep the skills without the hooks, leave them untrusted or turn them off one by one in `/hooks`.
 - **Update:** `codex plugin marketplace upgrade themodelsway`, then `codex plugin add dmem@themodelsway`. An update
   installs the plugin in a new version folder, so repeat steps 2, 4 and 5 for it, in that order.
 - **Remove:** `codex plugin remove dmem@themodelsway`. Your decisions in `~/.dmem` are left alone.
@@ -221,9 +231,8 @@ folder, and Codex asks you to review the hooks again whenever those files change
   in the request.
 - **"The decision memory needs the uv tool":** install [uv](https://github.com/astral-sh/uv), then start a new
   session.
-- **No brief at session start:** the brief appears only once the project has decisions. Otherwise the folder is not
-  set up yet (ask the agent anything about past decisions, and it sets it up), the hooks are not trusted in Codex's
-  `/hooks` or are turned off, or `python3` is missing.
+- **No brief at session start:** the folder is not set up yet (ask the agent anything about past decisions, and it
+  sets it up), the hooks are not trusted in Codex's `/hooks` or are turned off, or `python3` is missing.
 - **"The decision memory could not be opened":** run `dmem status` in a terminal; it names the problem.
 - **Permission denied when running dmem:** the agent's sandbox may not write to `~/.dmem` or to uv's folders; allow
   them (see [Install on Codex](#install-on-codex)).

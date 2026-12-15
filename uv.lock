@@ -59,7 +59,7 @@ wheels = [
 
 [[package]]
 name = "dmem"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "plugins/dmem" }
 dependencies = [
     { name = "starlette" },

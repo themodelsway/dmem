@@ -22,8 +22,11 @@ skips one-off fixes and anything still open. Each decision is written in the age
 and marked with who decided, from the kind of moment: a rule you stated, an answer to a question, an approved plan
 or option, or a note in agent memory, an instruction file or a design document.
 
-**Storing.** Each batch is stored as unreviewed decisions. A decision whose source was already recorded is skipped,
-so a harvest can be repeated. Unreviewed decisions are usable at once and are marked as such.
+**Storing.** Before storing, the agent checks each decision against the project's memory and drops one that is
+already recorded with the same answer, such as a decision it captured during that session; one with a different
+answer is kept as a conflict for the review. Each batch is then stored as unreviewed decisions. A decision whose
+source was already recorded is skipped, so a harvest can be repeated. Unreviewed decisions are usable at once and are
+marked as such.
 
 **Reviewing with you.** At the end the agent asks only about what needs you: a decision that conflicts with an
 earlier one on the same problem, an excerpt it was unsure about, and the first 10 decisions of a project that had

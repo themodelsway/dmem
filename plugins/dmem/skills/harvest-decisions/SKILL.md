@@ -30,6 +30,9 @@ has said yes.
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
   > The decision memory needs the uv tool, which is not installed.
+- **Always say it when you ran `dmem init`.** The setup line above belongs in your reply to the user, even when the
+  request was only to record or look something up and nothing else went wrong: it is how the user learns that this
+  folder now has a decision memory. Put it before the rest of the answer.
 - Output is JSON. Never print the user's home folder in full.
 <!-- /shared:preflight -->
 
@@ -84,20 +87,31 @@ plus:
   - `memory`, `instruction`, `design`: judge from the text; when unsure, `user`.
 - Never copy secrets, personal data or long quotes into a field; write the decision in your own words.
 
-## 3. Ingest each batch
+## 3. Drop what is already recorded
+
+A decision may already be in the memory: the agent recorded it during that very session (the capture-decision
+skill), or an earlier harvest found it elsewhere. Before ingesting, pipe each draft on its own to `dmem check -` and
+read its result (never chain it with `dmem harvest ingest -`). Ignore candidates with `"origin": "other-project"`.
+For this project's candidates with `same_problem` true, or a `score` of 0.5 or more, read them with `dmem show <ids>`:
+- **Same problem, same answer:** drop the draft; the decision is already recorded. Still list its window id in the
+  batch, so it is not handed out again.
+- **Same problem, different answer:** keep the draft, and note it as a conflict for the review (step 5).
+- **Nothing on the same problem:** keep the draft.
+
+## 4. Ingest each batch
 
 Pipe `{"windows": [every window id you read in this batch], "drafts": [the drafts]}` to `dmem harvest ingest -`.
 List every window id you read, including those with no decision, so they are not handed out again. Drafts are
 stored as unreviewed; a draft whose source is already recorded is skipped and listed under `repeats`. If ingest
 refuses a draft, fix what the message names and send the batch again.
 
-Repeat steps 2 and 3 until `remaining` is 0.
+Repeat steps 2 to 4 until `remaining` is 0.
 
-## 4. Review with the user
+## 5. Review with the user
 
 Ask only about what needs the user:
-- **Conflicts:** run `dmem check -` for drafts that touch the same problem as an existing decision, and ask the
-  change-of-mind question from the capture-decision skill.
+- **Conflicts:** the drafts noted in step 3 that answer the same problem as an existing decision differently; ask
+  the change-of-mind question from the capture-decision skill.
 - **Unclear extractions:** windows where you were unsure it was a decision.
 - **The first 10 decisions of a project that had none:** list them as one-liners
   (`dmem recall --review unreviewed --format text`) and ask which to keep.

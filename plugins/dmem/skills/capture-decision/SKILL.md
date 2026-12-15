@@ -27,6 +27,9 @@ Record the decision once the choice is settled, not while it is still open. One 
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
   > The decision memory needs the uv tool, which is not installed.
+- **Always say it when you ran `dmem init`.** The setup line above belongs in your reply to the user, even when the
+  request was only to record or look something up and nothing else went wrong: it is how the user learns that this
+  folder now has a decision memory. Put it before the rest of the answer.
 - Output is JSON. Never print the user's home folder in full.
 <!-- /shared:preflight -->
 

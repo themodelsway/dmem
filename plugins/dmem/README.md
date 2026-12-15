@@ -9,7 +9,7 @@ the repository's `README.md` and `docs/`.
 - `skills/`: the four skills. `recall-decisions` looks up earlier decisions before a choice; `capture-decision`
   records one once a choice is settled; `harvest-decisions` imports the decisions already made in a project from its
   history, as unreviewed; `curate-decisions` reviews, prunes, merges topics and links a moved folder.
-- `hooks/`: three hooks: a short note at session start when the project has decisions, up to three one-line
+- `hooks/`: three hooks: a short note at session start in a set-up project, up to three one-line
   pointers on prompts that name a decided topic, and the harvest queue at session end. The script uses only the standard library and needs `python3` 3.9 or newer on the path.
 - `src/`, `pyproject.toml`, `.python-version`: the `dmem` command the skills run.
 

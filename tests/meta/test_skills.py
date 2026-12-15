@@ -110,6 +110,7 @@ class SkillRuleTests(unittest.TestCase):
                         "dmem check -", "dmem recall --review unreviewed"):
             self.assertIn(command, text)
         self.assertIn("more than 50 windows", text)
+        self.assertIn("drop the draft; the decision is already recorded", text)
 
     def test_curate_prunes_only_after_a_dry_run_and_a_yes(self):
         text = skill_text("curate-decisions")

@@ -137,7 +137,14 @@ A `supersedes` link from an unreviewed decision SHALL be stored but SHALL NOT cl
 
 #### Scenario: Skill text
 - **WHEN** the skill text is read
-- **THEN** it names `dmem harvest scan`, `dmem harvest windows`, `dmem harvest ingest -` and `dmem confirm`
+- **THEN** it names `dmem harvest scan`, `dmem harvest windows`, `dmem check -`, `dmem harvest ingest -` and `dmem confirm`
+
+### Requirement: Already recorded decisions in a harvest
+Before ingesting, `harvest-decisions` SHALL check each draft with `dmem check -` and drop a draft that this project already records with the same answer to the same problem (such as one captured during that session), still listing its window id. A draft with a different answer SHALL stay, as a conflict for the review.
+
+#### Scenario: Decision captured during the session
+- **WHEN** a window holds a decision that the agent already recorded during that session, with the same answer
+- **THEN** the harvest drops its draft, records nothing new, and marks the window done
 
 ### Requirement: Review after a harvest
 After ingesting, `harvest-decisions` SHALL ask the user only about conflicts, unclear extractions and the first 10 decisions of a new project, using `dmem confirm` for those the user approves.

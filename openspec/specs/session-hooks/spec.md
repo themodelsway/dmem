@@ -7,11 +7,15 @@ Keep the decision memory present without anyone asking: a two-line note at sessi
 ## Requirements
 
 ### Requirement: Session brief
-At session start, the hook SHALL print two lines for the project of the session's folder: the project name with the number of its accepted decisions, and a line saying to use `recall-decisions` before settling a choice and `capture-decision` once one is settled. It SHALL list no decision, so the session's context holds only what tells the agent that the memory is there. It SHALL print nothing when the folder belongs to no project with decisions.
+At session start, the hook SHALL print two lines for the project of the session's folder: the project name with the number of its accepted decisions (`no decisions yet` when it has none, so the agent knows to record the first), and a line saying to use `recall-decisions` before settling a choice and `capture-decision` once one is settled. It SHALL list no decision. It SHALL print nothing when the folder belongs to no project.
 
 #### Scenario: Project with decisions
 - **WHEN** a session starts in a project with 7 accepted decisions
 - **THEN** the output is two lines, naming the project, the count and both skills, and no decision
+
+#### Scenario: Project with no decisions yet
+- **WHEN** a session starts in a set-up project that has no accepted decisions
+- **THEN** the output is two lines, the first `Decision memory for <name>: no decisions yet.` and the second naming both skills
 
 #### Scenario: Unknown folder
 - **WHEN** a session starts in a folder no project was seen in

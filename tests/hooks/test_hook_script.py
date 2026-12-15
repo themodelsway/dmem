@@ -26,6 +26,14 @@ class SessionStartTests(CliCase):
         self.assertIn("capture-decision", lines[1])
         self.assertNotIn("Choice", result.stdout)
 
+    def test_a_project_with_no_decisions_yet_still_gets_the_brief(self):
+        result = run_hook("session-start", {"cwd": str(self.a)}, self.home)
+        lines = result.stdout.splitlines()
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(lines[0], "Decision memory for alpha: no decisions yet.")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("capture-decision", lines[1])
+
     def test_a_folder_inside_the_projects_checkout_finds_it(self):
         repo = needs_git(self, self.home / "work" / "gamma")
         self.dmem("init", "--cwd", repo)
