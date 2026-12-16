@@ -59,11 +59,15 @@ def tail(text: str, limit: int) -> str:
     return text if len(text) <= limit else "…" + text[-(limit - 1):].lstrip()
 
 
-def window(source: Source, signal: str, anchor: str, text: str, at: str, precision: str) -> dict[str, Any]:
-    """One window: a stable id from the source and anchor, redacted text, and its source pointer."""
+def window(source: Source, signal: str, anchor: str, text: str, at: str, precision: str,
+           edited: bool = False) -> dict[str, Any]:
+    """One window: a stable id from the source and anchor, redacted text, and its source pointer. For a part of a
+    file that can be `edited` (a section, a memory file), the id also covers the text, so an edited part is a new
+    window; a message in a conversation never changes, so its id stays the same as the conversation grows."""
     clean = cut(redact(text.strip()), MAX_CHARS)
     ref = cut(f"{base.hide_home(str(source.path))}#{anchor}", 300)
-    key = hashlib.sha256(f"{source.kind}|{source.key or source.path}|{anchor}".encode()).hexdigest()[:16].upper()
+    version = f"|{hashlib.sha256(text.strip().encode()).hexdigest()}" if edited else ""
+    key = hashlib.sha256(f"{source.kind}|{source.key or source.path}|{anchor}{version}".encode()).hexdigest()[:16].upper()
     return {"id": f"W-{key}", "signal": signal, "at": at, "precision": precision, "text": clean,
             "source": {"kind": source.kind, "ref": ref, "hash": hashlib.sha256(clean.encode()).hexdigest()}}
 
@@ -143,9 +147,10 @@ def document(source: Source) -> list[dict[str, Any]]:
     day = file_date(source.path)
     if source.kind == "memory":
         body = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S).strip()
-        return [window(source, "memory", "file", body, day, "day")] if body else []
+        return [window(source, "memory", "file", body, day, "day", edited=True)] if body else []
     level, signal = (3, "design") if source.kind == "openspec" else (2, "instruction")
-    return [window(source, signal, re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-"), f"{heading}\n{body}", day, "day")
+    return [window(source, signal, re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-"), f"{heading}\n{body}", day, "day",
+                   edited=True)
             for heading, body in sections(text, level) if len(body) >= 40]
 
 

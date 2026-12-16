@@ -13,11 +13,13 @@ request, for example:
 
 **When it records.** One decision per record, once the choice is settled, not while it is still open:
 
-- You state a rule or a choice ("always…", "never…", "use X, not Y"): you decided it.
+- You state a rule or a choice ("always…", "never…", "use X, not Y"), ask the agent to remember one, or change or
+  drop an earlier choice: you decided it.
 - The agent proposed and you approved, by picking its recommended option, saying yes or approving a plan: the agent
   decided and you approved.
 - The agent chose alone something lasting, such as a library, a project layout or a convention. One-off
   implementation details are not recorded.
+- Several choices at once, such as a new project's setup: one record for each lasting choice, with its own reason.
 
 **Checking first.** Before recording, the skill compares the draft with the earlier decisions:
 

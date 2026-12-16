@@ -81,7 +81,7 @@ Conventions shared by all commands:
 
 | Subcommand | Arguments and options | What it does |
 |---|---|---|
-| `dmem status` | `--setup`, `--cwd DIR`, `--format json\|text` | The data home, the workspace and its kind (git checkout, git worktree or folder without git), this project and its sharing, its decision count, the number of shared tech decisions visible from the referred projects, the search engine (`fts5`, or `built-in` when SQLite has no FTS5), the schema version, and each referred project left out on this run with its reason (`referred_skipped`). With `--setup`, one word only, for the skills: `ok`, `not-initialized` (no data home yet), `store-error` (the database cannot be opened) or `no-workspace` (this folder is not set up; `dmem init` sets it up). |
+| `dmem status` | `--setup`, `--cwd DIR`, `--format json\|text` | The data home, the workspace and its kind (git checkout, git worktree or folder without git), this project and its sharing, its decision count, the number of shared tech decisions visible from the referred projects, in JSON only, for diagnostics, the search engine (`fts5`, or `built-in` when SQLite has no FTS5) and the schema version, and each referred project left out on this run with its reason (`referred_skipped`). With `--setup`, one word only, for the skills: `ok`, `not-initialized` (no data home yet), `store-error` (the database cannot be opened) or `no-workspace` (this folder is not set up; `dmem init` sets it up). |
 
 A command in a folder that is not set up changes nothing and says to run `dmem init`.
 

@@ -13,7 +13,8 @@ Ask in plain words, for example:
 **Asking first.** The harvest first counts the history on this computer: how many windows, from which kinds of
 source, and how many characters. The count is all the agent sees at that point. Before reading any window of a
 project for the first time, the agent asks, giving that count. It goes on only after a yes. Later harvests in the
-same project read only what is new, and the agent states the estimate in one line.
+same project read only what is new (new conversations and messages, and file sections that were added or edited
+since), and the agent states the estimate in one line.
 
 **Reading.** The agent reads windows in batches of 10. Each window holds at most 1,500 characters, with recognizable
 secrets already replaced (keys, tokens, passwords, email addresses, long hex strings) and the home folder shown as `~`. It

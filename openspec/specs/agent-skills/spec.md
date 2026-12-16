@@ -20,6 +20,13 @@ Every skill SHALL carry the same preflight block, between `<!-- shared:preflight
 - **WHEN** the preflight block in one skill differs from another's
 - **THEN** the test suite fails and names the block
 
+### Requirement: Setup check on its own, setup said first
+The preflight SHALL tell the agent to run `dmem status --setup` as a command of its own and read its word before running any other `dmem` command, so a memory that is not set up yet causes no failed command. Whenever the agent ran `dmem init`, the setup line SHALL come first in its reply, even when the request was only to record or look something up.
+
+#### Scenario: First use
+- **WHEN** a skill runs in a folder on a computer where dmem was never set up
+- **THEN** the agent runs the setup check alone, runs `dmem init`, and its reply starts with the setup line
+
 ### Requirement: Where the data is kept, in the user's words
 The preflight's line for the user SHALL say where the decisions are kept, and SHALL NOT say that they stay on the computer or are sent nowhere.
 
@@ -53,11 +60,18 @@ Every skill SHALL carry the same block, between `<!-- shared:talking -->` and `<
 - **THEN** it shows a `dmem recall --format text` scan followed by a `dmem show` with several ids
 
 ### Requirement: Capture a settled decision
-`capture-decision` SHALL tell the agent to record a decision when a choice is settled: when the user states a rule, picks an option the agent proposed, or agrees a design or plan decision. The agent SHALL keep the draft within the field limits, choose `tech` or `project` scope, and reuse topic keys listed by `dmem topics`. After recording, it SHALL tell the user in one line what was recorded, with its id.
+`capture-decision` SHALL tell the agent to record a decision when a choice is settled: when the user states a rule or asks to remember one, changes or drops an earlier choice, picks an option the agent proposed, or agrees a design or plan decision. The agent SHALL keep the draft within the field limits, choose `tech` or `project` scope, and reuse topic keys listed by `dmem topics`. After recording, it SHALL tell the user in one line what was recorded, with its id.
 
 #### Scenario: Topic reuse
 - **WHEN** the skill text is read
 - **THEN** it tells the agent to run `dmem topics` before choosing topic keys
+
+### Requirement: Record at once, one choice per record
+`capture-decision` SHALL tell the agent to record as soon as a choice is settled, before going on with the rest of the work, and to record several lasting choices made at once (such as a project's setup or an approved plan) one per record, each with its own reason.
+
+#### Scenario: Several choices at once
+- **WHEN** a project's setup settles a package manager, a layout and a test runner together
+- **THEN** each lasting choice is its own record, with its own reason
 
 ### Requirement: Meaningful title
 `capture-decision` SHALL tell the agent to write a title that names the choice and what it solves or why, so that the one-line scan alone tells a reader whether the decision is relevant. The skill SHALL give one weak and one strong example.

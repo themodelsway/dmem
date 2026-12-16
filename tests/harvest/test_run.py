@@ -226,6 +226,20 @@ class ProgressTests(HarvestCase):
             self.json_of("project", "link", self.a, "--cwd", moved)
         self.assertEqual(self.windows(moved)["windows"], [])
 
+    def test_an_edited_section_is_offered_again(self):
+        agents = self.a / "AGENTS.md"
+        agents.write_text("# Rules\n\n## Storage\nWe always use SQLite for local data; it needs no server.\n",
+                          encoding="utf-8")
+        self.record(self.a)
+        (found,) = self.windows(self.a)["windows"]
+        self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=json.dumps({"windows": [found["id"]]}))
+        self.assertEqual(self.windows(self.a)["windows"], [])
+        agents.write_text("# Rules\n\n## Storage\nWe use Postgres now; SQLite could not take two writers.\n",
+                          encoding="utf-8")
+        (edited,) = self.windows(self.a)["windows"]
+        self.assertNotEqual(edited["id"], found["id"])
+        self.assertIn("Postgres", edited["text"])
+
     def test_windows_keep_their_ids_after_a_move(self):
         (self.a / "AGENTS.md").write_text("# Rules\n\n## Sync\nUse option A for sync; option B needs a server.\n",
                                           encoding="utf-8")

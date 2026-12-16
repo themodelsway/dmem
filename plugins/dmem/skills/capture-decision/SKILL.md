@@ -1,6 +1,6 @@
 ---
 name: capture-decision
-description: Record a decision in this project's decision memory once a choice is settled. Use when the user states a rule ("always…", "never…", "use X, not Y"), when the user picks or approves an option you proposed, when a design, plan or tooling decision is agreed, or when you yourself settle something lasting (a library, a project layout, a convention) even if the user left the choice to you. Not for one-off implementation details.
+description: Record a decision in this project's decision memory once a choice is settled. Use when the user states a rule ("always…", "never…", "use X, not Y") or asks you to remember one, when the user changes or drops an earlier choice, when the user picks or approves an option you proposed, when a design, plan or tooling decision is agreed, or when you yourself settle something lasting (a library, a project layout, a convention) even if the user left the choice to you. Not for one-off implementation details.
 ---
 
 # Capture a decision
@@ -13,7 +13,8 @@ Record the decision once the choice is settled, not while it is still open. One 
 - The plugin folder is the folder two levels above this skill's folder (the one holding `pyproject.toml`).
 - Run every command from the project folder as `uv run --project <plugin folder> dmem ...`. If the plugin folder
   is unknown and a `dmem` command is on the path, run `dmem ...` directly.
-- First run `dmem status --setup`. It prints one word:
+- First run `dmem status --setup` on its own, as a single command, and read the word it prints before running any
+  other `dmem` command; never chain it with another command. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
     > I set up the decision memory; decisions are kept in a data folder on this computer.
@@ -22,7 +23,8 @@ Record the decision once the choice is settled, not while it is still open. One 
     > I set up this folder's decision memory as project <name>. It looks at other projects only when its settings
     > name them.
 
-    To change it, edit `[referred-projects]` in `.dmem/config.toml`.
+    Say no more about it unless the user asks how to change it: then tell them to edit `[referred-projects]` in
+    `.dmem/config.toml` in this folder.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
@@ -62,6 +64,10 @@ something fails, say in plain words what went wrong and what to do next.
   `decided_by: agent/<model>` with `approved_by: user`.
 - **You chose alone, without raising it:** `decided_by: agent/<model>`, and only when the choice sets a lasting
   pattern (a library, a layout, a convention). Skip one-off implementation details.
+- **Several choices at once**, such as a project's setup or an approved plan: one record per lasting choice, each
+  with its own reason, not one record that bundles them. Record only those that set a lasting pattern.
+- **Record as soon as the choice is settled**, before going on with the rest of the work, so it is not lost when the
+  task runs long.
 
 `<model>` is the short lowercase name of the model you run as (letters, digits, dots and hyphens), or plain `agent`
 if you do not know it.
@@ -112,7 +118,7 @@ Fields and limits (characters): `title` 80, `problem` 160, `context` 500, `decis
   learn from; `project` for a business, product, domain or use-case decision. When unsure, use `project`.
 - **topics:** run `dmem topics` first and reuse an existing key; add a new key only when none fits. Keys are
   lowercase words joined by `-`, nested with `/` (`area-a/item-a`).
-- **rejected:** the alternatives considered, briefly.
+- **rejected:** the alternatives that were actually considered, briefly; leave it out when none were named.
 - Never put secrets, credentials, personal data or pasted transcript text in any field.
 
 Example draft:
@@ -132,7 +138,7 @@ Links go in the draft as `"links": [{"kind": "supersedes", "to": "D-7F3K"}]` (or
 ## Record and report
 
 Pipe the JSON to `dmem record -`. If it is refused, fix what the message names (usually a length) and try again.
-Then tell the user in one line, with the id from the output:
+Then tell the user in one line, with the short id from the output (`short`, such as D-7F3K, never the long `id`):
 > Noted as D-7F3K: option A for sync. Say if you'd rather not keep it.
 
 If the user says to drop it, run `dmem retract D-7F3K`.

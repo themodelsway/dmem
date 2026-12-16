@@ -16,7 +16,8 @@ has said yes.
 - The plugin folder is the folder two levels above this skill's folder (the one holding `pyproject.toml`).
 - Run every command from the project folder as `uv run --project <plugin folder> dmem ...`. If the plugin folder
   is unknown and a `dmem` command is on the path, run `dmem ...` directly.
-- First run `dmem status --setup`. It prints one word:
+- First run `dmem status --setup` on its own, as a single command, and read the word it prints before running any
+  other `dmem` command; never chain it with another command. It prints one word:
   - `ok`: go on.
   - `not-initialized`: run `dmem init`, then tell the user in one line:
     > I set up the decision memory; decisions are kept in a data folder on this computer.
@@ -25,7 +26,8 @@ has said yes.
     > I set up this folder's decision memory as project <name>. It looks at other projects only when its settings
     > name them.
 
-    To change it, edit `[referred-projects]` in `.dmem/config.toml`.
+    Say no more about it unless the user asks how to change it: then tell them to edit `[referred-projects]` in
+    `.dmem/config.toml` in this folder.
   - `store-error`: stop using the memory for this session and tell the user:
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:

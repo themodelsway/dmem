@@ -64,7 +64,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     else:
         name = info["project"]["name"] if info["project"] else "not set up (run `dmem init`)"
         common.emit(f"data home {info['data_home']}\nworkspace {info['workspace']['folder']} ({kind})\n"
-                    f"project   {name}\ndecisions {own}\nshared    {shared_count}\nsearch    {info['full_text']}\n"
+                    f"project   {name}\ndecisions {own}\nshared    {shared_count}\n"
                     + "".join(f"(left out {r['name']}: {r['reason']})\n" for r in info["referred_skipped"]))
     return 0
 

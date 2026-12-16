@@ -22,11 +22,15 @@ Turn the decisions already made in a project (in agent transcripts and sessions,
 - **THEN** no window comes from it
 
 ### Requirement: Stable window ids
-Window ids SHALL be the same on every run, and SHALL NOT depend on where the project's folder is: a conversation or memory file SHALL be named by its file name, a file in the project by its path inside the project.
+Window ids SHALL be the same on every run, and SHALL NOT depend on where the project's folder is: a conversation or memory file SHALL be named by its file name, a file in the project by its path inside the project. A window from a part of a file that can be edited (a section of an instruction file or design note, a memory file) SHALL also be named by its text, so an edited part is offered again as a new window.
 
 #### Scenario: Same ids after a move
 - **WHEN** the project's folder is moved and linked, and `harvest windows` runs in the new place
 - **THEN** the windows not yet done have the same ids as before the move
+
+#### Scenario: Edited section
+- **WHEN** a section of `AGENTS.md` was harvested and is then edited
+- **THEN** the next harvest offers it again as a new window with the new text
 
 ### Requirement: Source ownership
 A conversation SHALL be a source of the project only when the working folder it records is the project's by the project-identity rule (the nearest workspace whose settings the running process can open, bound to the project), so a nested workspace or checkout is another project. A conversation that records no working folder SHALL be left out, and a folder name SHALL never be proof of ownership.

@@ -197,4 +197,5 @@ class BuiltInSearchStatusTests(CliCase):
                 self.assertEqual(self.dmem("init", "--cwd", folder)[0], 0)
             self.record(self.a)
             self.assertEqual(self.json_of("status", "--cwd", self.a)["full_text"], "built-in")
+            self.assertNotIn("built-in", self.dmem("status", "--cwd", self.a, "--format", "text")[1])
             self.assertEqual(len(self.json_of("recall", "--cwd", self.a, "--query", "sync")["items"]), 1)
