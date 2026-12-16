@@ -35,6 +35,20 @@
   <div class="work">
     <section>
       <p class="intro" id="intro" hidden></p>
+      <div class="hnote" id="hnote" role="region" aria-labelledby="hnote-title" tabindex="-1" hidden>
+        <h3 id="hnote-title">Not finding a decision?</h3>
+        <p><b>As you work:</b> your agent records a decision when one is settled.</p>
+        <p><b>From history:</b> a harvest picks up decisions the agent might have missed recording, or made before dmem
+          was installed, from your agent conversations and project notes. They wait in To review until you confirm or
+          retract them.</p>
+        <ul>
+          <li><b>Once:</b> ask your agent to "harvest decisions from this project's history".</li>
+          <li><b>On a schedule:</b> the agent offers a harvest every 7 days by default. Ask it to offer more often,
+            less often or never, or set <code>[harvest]</code> in the project's <code>.dmem/config.toml</code>:
+            <code>frequency = "30d"</code> changes the period, <code>background = false</code> turns it off.</li>
+        </ul>
+        <button type="button" data-hnote-close>Close</button>
+      </div>
       <div class="notice" id="notice" role="status" hidden></div>
       <div class="toolbar">
         <div class="summary" id="summary"></div>

@@ -2,9 +2,10 @@
 
 dmem tells a project by its local folder only (project-identity spec). It never runs git and never reads a remote:
 
-  workspace  the nearest folder at or above the current one that holds `.dmem/config.toml`, without going above a
-             git checkout's top folder or the home folder; when none is found, the checkout's top folder, else the
-             folder itself
+  workspace  inside a git checkout, the nearest folder at or above the current one that holds `.dmem/config.toml`,
+             never above the checkout's top folder (the first folder holding `.git`, looked for up to the home
+             folder), else that top folder; outside git, the current folder itself (no folder above it is used,
+             as Codex does with its project root)
   kind       `git` (a `.git` folder, a submodule, or a `.git` file that does not prove a worktree), `worktree` (a
              `.git` file naming a linked worktree's git folder that names this folder back), `bare-worktree` (such
              a worktree of a bare repository) or `folder` (no git)
@@ -12,6 +13,7 @@ dmem tells a project by its local folder only (project-identity spec). It never 
              the workspace's `.dmem/config.toml` (so a replaced folder, or one the sandbox blocks, shows nothing);
              for a worktree without its own, its main checkout's, under the same rule. A worktree is never a
              separate project.
+  settings   the workspace's own `.dmem/config.toml`; for a worktree without its own, its main checkout's
 
 This module uses only the standard library, imports nothing from `dmem` and runs on Python 3.9, because the hook
 script loads it by its file path (the hook has no environment of its own). `projects` re-exports it for the package.
@@ -115,14 +117,18 @@ def _place(root: Path, data_home: Path) -> Place:
 
 
 def locate(cwd: Path, data_home: Path) -> Place:
-    """The workspace of the folder `cwd`: the nearest folder holding `.dmem/config.toml`, never above a git
-    checkout's top folder nor the home folder; else the checkout's top folder, else `cwd` itself."""
+    """The workspace of the folder `cwd`: inside a git checkout, the nearest folder holding `.dmem/config.toml`,
+    never above the checkout's top folder, else that top folder; outside git (no `.git` up to the home folder),
+    `cwd` itself."""
     start = Path(_real(cwd))
     home = Path(_real(Path.home()))
+    nearest: Path | None = None                  # the nearest set-up folder seen, used only inside a checkout
     current = start
     while True:
-        if is_workspace(current, data_home) or os.path.lexists(str(current / ".git")):
-            return _place(current, data_home)
+        if nearest is None and is_workspace(current, data_home):
+            nearest = current
+        if os.path.lexists(str(current / ".git")):
+            return _place(nearest or current, data_home)
         if current in (home, current.parent):
             return _place(start, data_home)
         current = current.parent
@@ -136,6 +142,15 @@ def main_checkout(place: Place, bound: Mapping[str, str]) -> str | None:
     if place.main:
         return place.main
     return next((folder for folder in bound if place.common and pointer(folder) == place.common), None)
+
+
+def settings_folder(place: Place, bound: Mapping[str, str], data_home: Path) -> str | None:
+    """The folder whose `.dmem/config.toml` the workspace uses: its own while readable; for a worktree without
+    that, its main checkout's while readable; else None."""
+    if place.set_up:
+        return place.root
+    main = main_checkout(place, bound)
+    return main if main and is_workspace(Path(main), data_home) else None
 
 
 def lookup(place: Place, bound: Mapping[str, str], data_home: Path) -> str | None:

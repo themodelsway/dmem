@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import tomllib
 from dataclasses import dataclass
@@ -29,6 +30,8 @@ HEADER: Final[str] = """\
 # [referred-projects]: other projects whose shared tech decisions dmem may show here, as name = "folder".
 # A referred project is used only while its folder can be opened from the session and it shares its tech decisions.
 # The command line sees only this project and the ones referred here; to see every project, run `dmem ui`.
+# [harvest]: background = true lets the agent offer, every `frequency` days, to look through this project's recent
+# conversations and notes for decisions it did not record; false turns the offer off.
 """
 
 
@@ -133,8 +136,73 @@ def write_first(workspace: str | Path, referred: dict[str, str]) -> Path | None:
     if settings_path(workspace).exists():
         return None
     lines = [f"{json.dumps(name)} = {json.dumps(path)}" for name, path in sorted(referred.items())]
-    text = HEADER + f"\n[{SECTION}]\n" + "".join(line + "\n" for line in lines)
+    text = (HEADER + f"\n[{SECTION}]\n" + "".join(line + "\n" for line in lines)
+            + f'\n[{HARVEST}]\nbackground = true\nfrequency = "{DEFAULT_DAYS}d"\n')
     temporary = folder / f".{FILE}.{os.getpid()}.tmp"
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, settings_path(workspace))
     return settings_path(workspace)
+
+
+# ---------------------------------------------------------------- harvest schedule
+
+HARVEST: Final[str] = "harvest"
+DEFAULT_DAYS: Final[int] = 7
+PERIOD: Final[re.Pattern[str]] = re.compile(r"^([1-9][0-9]{0,2})d$")
+
+
+@dataclass
+class Schedule:
+    """A workspace's `[harvest]` table: whether a harvest is offered on schedule, and every how many days."""
+
+    background: bool = True
+    days: int = DEFAULT_DAYS
+
+
+def schedule(folder: str | Path) -> Schedule:
+    """The `[harvest]` schedule of the settings at `folder` (the defaults when the table or the file is missing).
+
+    Raises:
+        ToolError: the file is not valid TOML, or a key has a bad value (named in the message).
+    """
+    path = settings_path(folder)
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return Schedule()
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ToolError(f"{base.hide_home(str(path))} cannot be read ({exc}); fix or delete it.") from exc
+    table = data.get(HARVEST, {})
+    background, frequency = table.get("background", True), table.get("frequency", f"{DEFAULT_DAYS}d")
+    if not isinstance(table, dict) or not isinstance(background, bool):
+        raise ToolError(f"[{HARVEST}] background in {base.hide_home(str(path))} must be true or false; fix it.")
+    found = PERIOD.match(frequency) if isinstance(frequency, str) else None
+    if found is None:
+        raise ToolError(f'[{HARVEST}] frequency in {base.hide_home(str(path))} must be a number of days such as '
+                        '"7d"; fix it.')
+    return Schedule(background, int(found.group(1)))
+
+
+def write_schedule(folder: str | Path, wanted: Schedule) -> None:
+    """Replace the `[harvest]` table of the settings at `folder` with `wanted`, keeping the rest of the file.
+
+    Raises:
+        ToolError: the workspace has no settings file.
+    """
+    path = settings_path(folder)
+    if not path.exists():
+        raise ToolError("This folder is not set up; run `dmem init` first.")
+    kept, skipping = [], False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        header = line.strip()
+        if header.startswith("["):
+            skipping = header == f"[{HARVEST}]"
+        if not skipping:
+            kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    table = [f"[{HARVEST}]", f"background = {'true' if wanted.background else 'false'}",
+             f'frequency = "{wanted.days}d"']
+    temporary = path.parent / f".{FILE}.{os.getpid()}.tmp"
+    temporary.write_text("\n".join([*kept, "", *table]) + "\n", encoding="utf-8")
+    os.replace(temporary, path)

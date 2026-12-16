@@ -2,7 +2,8 @@
 import json
 from unittest import mock
 
-from dmem import render
+from dmem import operations, render, stores
+from dmem.harvest import run
 
 from tests.harvest.support import HarvestCase, ask_and_answer, claude_record, write_lines
 from tests.support import git_checkout, needs_git, refer, sample_draft
@@ -144,11 +145,19 @@ class OwnershipTests(HarvestCase):
         self.record(self.a)
         self.assertEqual(self.windows(self.a)["windows"], [])
 
-    def test_a_subfolder_of_the_project_counts(self):
+    def test_a_subfolder_without_git_is_not_the_projects(self):
         inner = self.a / "src"
         inner.mkdir()
         self.transcript(inner, ask_and_answer(inner.resolve()))
-        self.assertEqual(len(self.windows(self.a)["windows"]), 1)
+        self.assertEqual(self.windows(self.a)["windows"], [])
+
+    def test_a_subfolder_of_a_checkout_counts(self):
+        repo = needs_git(self, self.home / "work" / "gamma")
+        self.assertEqual(self.dmem("init", "--cwd", repo)[0], 0)
+        inner = repo / "src"
+        inner.mkdir()
+        self.transcript(inner, ask_and_answer(inner.resolve()))
+        self.assertEqual(len(self.windows(repo)["windows"]), 1)
 
 
 class ScanAndIngestTests(HarvestCase):
@@ -282,3 +291,49 @@ class PendingSupersedeTests(HarvestCase):
         self.assertEqual(self.status(original["id"]), "accepted")
         titles = [i["title"] for i in self.json_of("recall", "--cwd", self.b, "--topic", "area-a")["items"]]
         self.assertEqual(titles, ["Confirmed original"])
+
+
+class ScheduleTests(HarvestCase):
+    """harvest spec: the schedule setting, `harvest schedule`, `later`, `due`, and the last harvest time."""
+
+    def settings(self) -> str:
+        return (self.a / ".dmem" / "config.toml").read_text(encoding="utf-8")
+
+    def state(self) -> dict:
+        with stores.opened() as store:
+            _, project = operations.project_here(store, self.a)
+            assert project is not None
+            return run.load_state(store, project["id"])
+
+    def test_new_settings_hold_the_default_schedule(self):
+        self.assertIn('[harvest]\nbackground = true\nfrequency = "7d"', self.settings())
+
+    def test_schedule_rewrites_only_its_table(self):
+        refer(self.a, self.b)
+        self.json_of("harvest", "schedule", "30d", "--cwd", self.a)
+        self.assertIn('frequency = "30d"', self.settings())
+        self.assertIn("[referred-projects]", self.settings())
+        self.assertEqual(self.settings().count("[harvest]"), 1)
+        self.assertEqual(self.dmem("harvest", "due", "--cwd", self.a)[1], "")   # answered: not now either
+        out = self.json_of("harvest", "schedule", "off", "--cwd", self.a)
+        self.assertEqual((out["background"], out["days"]), (False, 30))     # off keeps the period
+
+    def test_a_bad_value_is_named(self):
+        path = self.a / ".dmem" / "config.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace('"7d"', '"weekly"'), encoding="utf-8")
+        code, _, err = self.dmem("harvest", "due", "--cwd", self.a)
+        self.assertEqual(code, 1)
+        self.assertIn("frequency", err)
+
+    def test_due_until_not_now(self):
+        self.assertEqual(self.dmem("harvest", "due", "--cwd", self.a)[1].strip(), render.harvest_due(7))
+        self.json_of("harvest", "later", "--cwd", self.a)
+        self.assertEqual(self.dmem("harvest", "due", "--cwd", self.a)[1], "")
+
+    def test_the_harvest_is_complete_only_when_no_window_is_left(self):
+        self.transcript(self.a, ask_and_answer(self.a))
+        (found,) = self.windows(self.a)["windows"]
+        self.assertIsNone(self.state()["last"])
+        self.json_of("harvest", "ingest", "-", "--cwd", self.a, stdin=json.dumps({"windows": [found["id"]]}))
+        self.assertEqual(self.windows(self.a)["windows"], [])
+        self.assertIsNotNone(self.state()["last"])

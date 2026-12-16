@@ -17,6 +17,18 @@ class PageTests(StoreCase):
                      'id="record"', 'id="ov"', 'id="nav"', 'id="bulk"', 'id="del"', 'id="notice"', 'src="/static/app.js"', 'href="/static/app.css"'):
             self.assertIn(part, page)
 
+    def test_not_finding_a_decision(self):
+        page = client().get("/").text
+        self.assertRegex(page, r'id="hnote" role="region" aria-labelledby="hnote-title"')
+        for words in ("Not finding a decision?", "might have missed recording", "harvest decisions from this project's history", "[harvest]",
+                      'frequency = "30d"', "background = false"):
+            self.assertIn(words, page)
+        script = client().get("/static/app.js").text
+        for part in ('const NOTE_ASK = "Not finding a decision?"', "data-hnote", 'aria-controls="hnote"',
+                     'aria-expanded="${noteOpen()}"', '"aria-expanded", String(open)', 'class="caret"',
+                     'e.key === "Escape" && !$("hnote").hidden', "harvestMark"):
+            self.assertIn(part, script)
+
     def test_static_files_are_served_with_their_types(self):
         test_client = client()
         for path, kind in (("/static/app.js", "javascript"), ("/static/app.css", "text/css")):

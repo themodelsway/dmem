@@ -79,7 +79,8 @@ replacement is followed. See [docs/guides/recall-decisions.md](docs/guides/recal
 
 The harvest-decisions skill imports decisions from a project's history (agent conversations, agent memory,
 instruction files and OpenSpec design notes) as unreviewed decisions, and asks you only about conflicts and unclear
-ones. See
+ones. Every 7 days, when you have worked in the project, the agent offers to run it in the background; you can make
+it more or less often, or turn it off, by telling the agent. See
 [docs/guides/harvest-decisions.md](docs/guides/harvest-decisions.md).
 
 ### Curate and browse
@@ -93,15 +94,18 @@ See [docs/guides/curate-decisions.md](docs/guides/curate-decisions.md) and the [
 ### Session hooks
 
 Three hooks. At session start in a set-up project, two lines give its number of decisions (none yet, at first) and
-name the skills that use them. On a prompt that names a topic of the project's decisions, up to three one-line
-pointers to them. At session end, the session is queued for a later harvest. A hook prints nothing in a folder whose
-project it cannot tell for certain. See [Hooks and caches](docs/manual.md#hooks-and-caches).
+name the skills that use them, and, when a harvest is due, ask the agent to offer one. On a prompt that names a
+topic of the project's decisions, up to three one-line pointers to them. At session end, the session is queued for a
+later harvest. A hook prints nothing in a folder whose project it cannot tell for certain. See
+[Hooks and caches](docs/manual.md#hooks-and-caches).
 
 ### Projects
 
 dmem tells a workspace (a project folder) by its local path. Each workspace is bound to a project; several
 workspaces, such as two clones, can be linked to the same project, and a git worktree belongs to its main checkout's
-project. A project sees only its own decisions, plus the technology decisions of the projects its settings refer to. See
+project and uses its settings. Inside a git checkout the workspace is the checkout (or a set-up folder within it);
+outside git it is the folder itself, never a folder above it. A project sees only its own decisions, plus the
+technology decisions of the projects its settings refer to. See
 [How dmem tells projects apart](docs/manual.md#how-dmem-tells-projects-apart).
 
 ## Supported agents and systems
@@ -231,6 +235,11 @@ folder, and Codex asks you to review the hooks again whenever those files change
   in the request.
 - **"The decision memory needs the uv tool":** install [uv](https://github.com/astral-sh/uv), then start a new
   session.
+- **Some decisions are missing:** the agent might have missed invoking dmem in certain cases, and decisions made
+  before you installed dmem are not in the memory yet. Run a harvest once by asking the agent to "harvest decisions
+  from this project's history". It is suggested to run it periodically to pick up any such decisions: the agent
+  offers it every 7 days by default (change it by telling the agent, or with `[harvest]` in the project's
+  `.dmem/config.toml`).
 - **No brief at session start:** the folder is not set up yet (ask the agent anything about past decisions, and it
   sets it up), the hooks are not trusted in Codex's `/hooks` or are turned off, or `python3` is missing.
 - **"The decision memory could not be opened":** run `dmem status` in a terminal; it names the problem.

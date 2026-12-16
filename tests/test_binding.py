@@ -1,7 +1,9 @@
 """Binding workspaces to projects (project-identity spec): `dmem init` and `dmem project link`."""
 import unittest
 
-from dmem import binding, ledger, operations, registry, stores
+from unittest import mock
+
+from dmem import binding, ledger, operations, projects, queries, registry, stores
 from dmem.base import ToolError
 from tests.support import StoreCase, project_id, sample_draft, worktree
 
@@ -74,15 +76,26 @@ class InitTests(StoreCase):
         self.assertIn("not bound to a project", lines[0])
         self.assertNotEqual(project_id(copy), project_id(self.a))
 
-    def test_a_worktree_joins_its_main_checkouts_project_and_starts_with_its_referred_projects(self):
+    def test_a_worktree_of_a_set_up_checkout_uses_its_settings_and_writes_nothing(self):
         main = self.home / "work" / "main"
         wt = worktree(self, main, self.home / "work" / "wt")
         binding.init(main)
         (main / ".dmem" / "config.toml").write_text(f'[referred-projects]\nbeta = "{self.b}"\n', encoding="utf-8")
         lines = binding.init(wt)
-        self.assertIn("worktree", lines[0])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("uses the project and settings of", lines[0])
         self.assertEqual(project_id(wt), project_id(main))
-        self.assertIn("beta", (wt / ".dmem" / "config.toml").read_text(encoding="utf-8"))
+        self.assertFalse((wt / ".dmem").exists())
+        with stores.opened() as store:
+            place = projects.locate(wt)
+            self.assertEqual(projects.settings_folder(store.conn, place), str(main.resolve()))
+        with queries.reading(wt) as view:
+            self.assertIn("beta", view.names)
+
+    def test_init_refuses_the_home_folder(self):
+        with mock.patch("pathlib.Path.home", return_value=self.a):
+            with self.assertRaises(ToolError):
+                binding.init(self.a)
 
     def test_a_worktree_set_up_first_makes_and_binds_the_main_checkouts_project(self):
         main = self.home / "work" / "main"

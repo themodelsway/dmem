@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from dmem import common, queries, render
+from dmem import common, queries, render, workspace
 from dmem.cli import args as shared
 
 
@@ -57,8 +57,55 @@ def cmd_ingest(args: argparse.Namespace) -> None:
     shared.show(response, args.format)
 
 
+def _period(text: str) -> int | None:
+    """`off` as None, `<n>d` as n days.
+
+    Raises:
+        argparse.ArgumentTypeError: anything else.
+    """
+    if text == "off":
+        return None
+    found = workspace.PERIOD.match(text)
+    if found is None:
+        raise argparse.ArgumentTypeError('give a number of days such as "7d", or "off"')
+    return int(found.group(1))
+
+
+def _said(response: dict[str, Any], fmt: str) -> None:
+    """Print a short response: JSON, or (text) its message line."""
+    common.emit(common.dump_json(response) if fmt == "json" else response["message"] + "\n", None)
+
+
+def cmd_schedule(args: argparse.Namespace) -> None:
+    """Turn the harvest offer off, or set how often it comes."""
+    from dmem.harvest import run  # pylint: disable=import-outside-toplevel
+    wanted = (workspace.Schedule(background=False) if args.period is None
+              else workspace.Schedule(background=True, days=args.period))
+    folder, wanted = run.set_schedule(shared.folder(args), wanted)
+    said = f"every {render.period(wanted.days)}" if wanted.background else "off"
+    _said({"dmem": render.FORMAT_VERSION, "kind": "harvest-schedule", "background": wanted.background,
+           "days": wanted.days, "settings": common.hide_home(folder), "message": f"Harvest offer: {said}."},
+          args.format)
+
+
+def cmd_later(args: argparse.Namespace) -> None:
+    """Postpone the harvest offer by one period (the user said not now)."""
+    from dmem.harvest import run  # pylint: disable=import-outside-toplevel
+    days = run.postpone(shared.folder(args))
+    _said({"dmem": render.FORMAT_VERSION, "kind": "harvest-later", "days": days,
+           "message": f"The harvest offer is postponed by {render.period(days)}."}, args.format)
+
+
+def cmd_due(args: argparse.Namespace) -> None:
+    """Print the harvest offer when one is due, else nothing."""
+    from dmem.harvest import run  # pylint: disable=import-outside-toplevel
+    found = run.due_line(shared.folder(args))
+    if found:
+        common.emit(found + "\n", None)
+
+
 def register(sub: Any) -> None:
-    """Add `dmem harvest scan|windows|ingest`."""
+    """Add `dmem harvest scan|windows|ingest|schedule|later|due`."""
     harvest = sub.add_parser("harvest", help="turn this project's history into unreviewed decisions")
     verbs = harvest.add_subparsers(dest="verb", metavar="VERB", required=True)
     p = verbs.add_parser("scan", help="how many windows each source would give (no text)",
@@ -72,6 +119,16 @@ def register(sub: Any) -> None:
                          epilog="example: dmem harvest ingest batch.json")
     p.add_argument("input", metavar="FILE", help="JSON, or - for standard input")
     p.set_defaults(fn=cmd_ingest)
-    for name in ("scan", "windows", "ingest"):
+    p = verbs.add_parser("schedule", help="how often the agent offers a harvest: a number of days such as 7d, or off",
+                         epilog="example: dmem harvest schedule 30d")
+    p.add_argument("period", type=_period, metavar="PERIOD", help='"<n>d" (every n days) or "off"')
+    p.set_defaults(fn=cmd_schedule)
+    p = verbs.add_parser("later", help="postpone the harvest offer by one period (the user said not now)",
+                         epilog="example: dmem harvest later")
+    p.set_defaults(fn=cmd_later)
+    p = verbs.add_parser("due", help="print the harvest offer when one is due, else nothing",
+                         epilog="example: dmem harvest due")
+    p.set_defaults(fn=cmd_due)
+    for name in ("scan", "windows", "ingest", "schedule", "later", "due"):
         shared.add_cwd(verbs.choices[name])
         shared.add_format(verbs.choices[name])

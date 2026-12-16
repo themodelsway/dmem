@@ -2,8 +2,12 @@
 import re
 import unittest
 
+from dmem import render
+from dmem.cli import main
 from tests.support import PLUGIN_ROOT, REPO_ROOT
 
+COMMANDS = "|".join(sorted(main.build_parser()._subparsers._group_actions[0].choices))  # pylint: disable=protected-access
+"""Every `dmem` subcommand: a line for the user may name dmem, but never one of its commands."""
 SKILLS = ("recall-decisions", "capture-decision", "harvest-decisions", "curate-decisions")
 SHARED = re.compile(r"<!-- shared:(\w+) -->\n(.*?)<!-- /shared:\1 -->", re.S)
 AGENT_NAMES = ("claude", "codex", "chatgpt", "openai", "anthropic", "gpt", "gemini", "copilot", "cursor", "opus",
@@ -77,7 +81,7 @@ class SkillFileTests(unittest.TestCase):
         for name in SKILLS:
             for line in skill_text(name).splitlines():
                 if line.lstrip().startswith(">"):
-                    self.assertNotRegex(line, r"`|dmem |\.json|\.md|/", f"{name}: {line.strip()}")
+                    self.assertNotRegex(line, rf"`|\bdmem (?:{COMMANDS})\b|\.json|\.md|/", f"{name}: {line.strip()}")
 
 
 class SkillRuleTests(unittest.TestCase):
@@ -111,6 +115,18 @@ class SkillRuleTests(unittest.TestCase):
             self.assertIn(command, text)
         self.assertIn("more than 50 windows", text)
         self.assertIn("drop the draft; the decision is already recorded", text)
+
+    def test_harvest_quotes_the_offer_word_for_word(self):
+        text = skill_text("harvest-decisions")
+        quoted = " ".join(line[2:] for line in text.splitlines() if line.startswith("> I might have missed")
+                          or (line.startswith("> ") and "I ask every" in line)
+                          or line.startswith("> decisions from our recent") or line.startswith("> it finds")
+                          or line.startswith("> often, or not at all"))
+        self.assertEqual(quoted, render.HARVEST_QUESTION.replace("{period}", "<period>"))
+        self.assertIn("> " + render.harvest_done(3), text)
+        self.assertIn(render.harvest_done(1), text)
+        for command in ("dmem harvest later", "dmem harvest schedule"):
+            self.assertIn(command, text)
 
     def test_curate_prunes_only_after_a_dry_run_and_a_yes(self):
         text = skill_text("curate-decisions")

@@ -50,6 +50,25 @@ The database remembers, per project, the windows handled and the files with noth
 what is new. Window ids do not depend on where the project's folder is, so a moved project keeps its progress.
 Window text is never stored.
 
+## Harvest on a schedule
+
+Every 7 days, when you have worked in the project since the last harvest, the session note asks the agent to offer
+one, in these words:
+
+> I might have missed invoking dmem in certain cases, so running a harvest periodically picks up any such decisions
+> from our recent conversations and notes. I can run it now in the background, and you can review what it finds in
+> the browser. Should I go ahead? I ask every 7 days; tell me if you'd like it more often, less often, or not at all.
+
+- **Yes:** the harvest runs in a background subagent and asks nothing more; you go on with your request. It reads
+  every new excerpt; conflicts and unclear ones wait in the browser's **To review** view. If it found something, the
+  agent says how many: "The harvest picked up 3 decisions; you can review them in the browser."
+- **Not now:** the offer comes back after one more period.
+- **More often, less often, or not at all:** say so, and the agent changes the `[harvest]` table of the project's
+  `.dmem/config.toml` (`dmem harvest schedule 30d`, or `off`). You can also edit the table yourself.
+
+A project that was never harvested gets the offer at its first session. The harvest counts as done only once no
+excerpt is left, so one that stops early (the session ends) is offered again at the next session.
+
 ## Commands it uses
 
 The shared commands `init` and `status` are in the [manual](../manual.md#commands-every-skill-uses); `confirm` and
@@ -63,6 +82,9 @@ The shared commands `init` and `status` are in the [manual](../manual.md#command
 | `dmem harvest scan` | `--cwd DIR`, `--format json\|text` | Per kind of source: the files, the windows not yet handled, and their characters. No text. |
 | `dmem harvest windows` | `--limit N`, `--cwd DIR`, `--format json\|text` | The next windows, oldest first, at most `--limit` (default 10), and how many remain. Each has an `id`, a `signal` (`ask-answer`, `plan-approval`, `rule`, `approval`, `memory`, `instruction`, `design`), its time (`at`, `precision`), a `source` pointer and its redacted `text`. |
 | `dmem harvest ingest FILE\|-` | `--cwd DIR`, `--format json\|text` | Takes `{"windows": [ids read], "drafts": [decision drafts]}`. In one transaction it skips a draft whose `source.hash` is already recorded (or repeated in the batch; listed under `repeats`), records the rest as unreviewed, all or nothing, and marks the windows done so they are not handed out again. A draft without `decided_at` is dated now and listed under `undated`, with a note: give each draft its window's `at` and `precision`. |
+| `dmem harvest schedule PERIOD` | `--cwd DIR`, `--format json\|text` | How often the agent offers a harvest of this project: `<n>d` (every n days, such as `7d` or `30d`) or `off`. It writes the `[harvest]` table of the settings this folder uses (a worktree without its own: the main checkout's), keeping the rest of the file; `off` keeps the period. |
+| `dmem harvest later` | `--cwd DIR`, `--format json\|text` | Postpones the offer by one period, for when the user says not now. |
+| `dmem harvest due` | `--cwd DIR` | Prints the offer line for the agent when a harvest is due, else nothing, and refreshes what the hooks read. The session note sends the agent here when the settings file was edited by hand. |
 
 The drafts are the same as for `record` ([data-structures.md](../references/data-structures.md#decision-draft)),
 with the window's `source` copied unchanged.

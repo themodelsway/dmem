@@ -2,7 +2,9 @@
 
 `cache/index.json` holds every bound folder with its project id (what the hooks need to tell a folder's project by
 the commands' own rule, `dmem.identity`). `cache/brief/<project id>.json` holds one
-project's name, its accepted decision count and its topics with their decision ids; no titles or other text. Both are written from the database a command
+project's name, its accepted decision count, its topics with their decision ids (no titles or other text), and its
+harvest offer: the last harvest and postponement times, and the `[harvest]` schedule of each of its folders with
+settings, with the settings file's modification time. Both are written from the database a command
 already has open. A failed refresh never fails the command: the caches are a convenience and can be deleted at any
 time.
 """
@@ -16,7 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import base, events, ids, ledger, registry
+from dmem import base, events, ids, ledger, registry, workspace
+from dmem.base import ToolError
 
 VERSION: Final[int] = 3
 TOPIC_IDS: Final[int] = 3
@@ -95,4 +98,24 @@ def brief(conn: sqlite3.Connection, project: dict[str, Any]) -> dict[str, Any]:
         entry["count"] += 1
         if len(entry["ids"]) < TOPIC_IDS:
             entry["ids"].append(shorts[decision_id])
-    return {"version": VERSION, "name": project["name"], "count": ledger.accepted_count(conn, pid), "topics": topics}
+    return {"version": VERSION, "name": project["name"], "count": ledger.accepted_count(conn, pid), "topics": topics,
+            "harvest": harvest(conn, pid)}
+
+
+def harvest(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
+    """The harvest offer's dates (from the project's harvest state) and each set-up folder's schedule, keyed by the
+    folder's real path; a folder whose settings cannot be read as a schedule is marked `error`."""
+    state = ledger.meta_get(conn, project_id, "harvest")
+    state = state if isinstance(state, dict) else {}
+    schedules: dict[str, dict[str, Any]] = {}
+    for folder in (f["path"] for f in registry.folders(conn, project_id)):
+        try:
+            mtime = workspace.settings_path(folder).stat().st_mtime_ns
+        except OSError:
+            continue
+        try:
+            found = workspace.schedule(folder)
+            schedules[folder] = {"background": found.background, "days": found.days, "mtime": mtime}
+        except ToolError:
+            schedules[folder] = {"error": True, "mtime": mtime}
+    return {"last": state.get("last"), "postponed": state.get("postponed"), "schedules": schedules}

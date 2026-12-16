@@ -60,6 +60,32 @@ something fails, say in plain words what went wrong and what to do next.
 | event, store, cache | (do not name them) |
 <!-- /shared:talking -->
 
+## Background mode (offered in the session note)
+
+When the session note says a harvest is due, the main agent asks the user exactly this, with the period from the
+note, and nothing else about it:
+> I might have missed invoking dmem in certain cases, so running a harvest periodically picks up any such
+> decisions from our recent conversations and notes. I can run it now in the background, and you can review what
+> it finds in the browser. Should I go ahead? I ask every <period>; tell me if you'd like it more often, less
+> often, or not at all.
+
+- **Yes:** start a background subagent (an agent that runs alongside you while you go on) that runs this skill in
+  background mode, and go on with the user's request. If you cannot start one, run it yourself once the user's
+  request is done.
+- **Not now:** run `dmem harvest later`.
+- **More often, less often, or not at all:** run `dmem harvest schedule <n>d` (such as `3d` or `30d`) or
+  `dmem harvest schedule off`, and say in one line what changed.
+
+In background mode, the subagent follows steps 2 to 4 below without asking anything: the user already said yes, so
+skip the question of step 1 and the review of step 5. It reads every window not yet done, batch by batch, until
+`remaining` is 0, then runs `dmem harvest windows` once more, which marks the harvest complete. Conflicts and unclear
+windows stay unreviewed for the browser. When it recorded something, the main agent says only this line about it,
+with the count, and nothing more: no ids, titles, commands, folders or how to open the browser:
+> The harvest picked up 3 decisions; you can review them in the browser.
+
+For one decision: "The harvest picked up 1 decision; you can review it in the browser." When it recorded nothing,
+say nothing about it.
+
 ## 1. Estimate first
 
 Run `dmem harvest scan`. It reads the history on this computer only to count windows and characters per source,

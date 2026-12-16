@@ -28,12 +28,22 @@ class LocateTests(HomeCase):
         place = projects.locate(folder)
         self.assertEqual((place.root, place.kind, place.set_up), (str(folder), "folder", False))
 
-    def test_the_nearest_settings_above_make_the_workspace(self):
+    def test_outside_git_the_folder_itself_is_the_workspace(self):
         top = self.settings(self.work / "top")
         inner = top / "a" / "b"
         inner.mkdir(parents=True)
         place = projects.locate(inner)
-        self.assertEqual((place.root, place.set_up), (str(top), True))
+        self.assertEqual((place.root, place.set_up), (str(inner), False))
+
+    def test_inside_git_the_nearest_settings_below_the_top_make_the_workspace(self):
+        top = needs_git(self, self.work / "top")
+        package = self.settings(top / "packages" / "one")
+        inner = package / "src"
+        inner.mkdir(parents=True)
+        self.assertEqual(projects.locate(inner).root, str(package))
+        other = top / "docs"
+        other.mkdir()
+        self.assertEqual(projects.locate(other).root, str(top))
 
     def test_a_checkout_top_folder_is_the_workspace_and_settings_above_it_do_not_count(self):
         self.settings(self.work)

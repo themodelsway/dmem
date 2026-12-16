@@ -8,11 +8,13 @@ repeats, records the drafts and marks the windows done in one transaction. Windo
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
-from dmem import ledger, operations, queries, registry
+from dmem import base, ledger, operations, projects, queries, registry, render, workspace
 from dmem.base import ToolError
 from dmem.harvest import sources, windows
 from dmem.harvest.sources import Source
@@ -30,11 +32,21 @@ class Pending:
 
 
 def load_state(store: Store, project_id: str | None) -> dict[str, Any]:
-    """The project's harvest state ({"done": [...], "files": {...}}), empty without a project or a state."""
+    """The project's harvest state: done window ids, fully handled files, and the times of the last complete
+    harvest and of the last postponement (None when never); empty without a project or a state."""
     state = ledger.meta_get(store.conn, project_id, STATE_KEY) if project_id else None
     if not isinstance(state, dict):
-        return {"done": [], "files": {}}
-    return {"done": list(state.get("done") or []), "files": dict(state.get("files") or {})}
+        state = {}
+    return {"done": list(state.get("done") or []), "files": dict(state.get("files") or {}),
+            "last": state.get("last"), "postponed": state.get("postponed")}
+
+
+def stamp_time(store: Store, project_id: str, key: str) -> None:
+    """Set `last` (the harvest is complete: no window is left) or `postponed` (the user said not now) to now."""
+    with store.transaction(write=True) as conn:
+        state = load_state(store, project_id)
+        state[key] = base.now_text()
+        ledger.meta_put(conn, project_id, STATE_KEY, state)
 
 
 def save_files(store: Store, project_id: str, files: dict[str, list[int]]) -> None:
@@ -84,6 +96,8 @@ def pending(cwd: Path) -> Pending:
                 finished[key] = stamp(source.path)
         if finished and view.project_id:
             save_files(view.store, view.project_id, finished)
+        if not found and view.project_id:
+            stamp_time(view.store, view.project_id, "last")   # complete only when no window is left
         return Pending(view.project, found)
 
 
@@ -141,3 +155,77 @@ def ingest(cwd: Path, raw: Any) -> dict[str, Any]:
     stored = operations.record(cwd, raw.get("drafts", []), review="unreviewed", before=before, allow_empty=True)
     return {"recorded": [s["id"] for s in stored], "repeats": repeats,
             "undated": [t for t in undated if t not in repeats]}
+
+
+# ---------------------------------------------------------------- the harvest offer
+
+def _parsed(text: Any) -> datetime | None:
+    """An ISO time from the state or the queue, or None."""
+    try:
+        return datetime.fromisoformat(str(text)) if text else None
+    except ValueError:
+        return None
+
+
+def queued_since(owner: sources.Owner, since: datetime) -> bool:
+    """True when the hooks' queue holds a session of the project (by `owner`) that finished after `since`."""
+    for record in sources.records(base.home() / "harvest" / "queue.jsonl"):
+        at = _parsed(record.get("at"))
+        if at is not None and at > since and owner(record.get("cwd")):
+            return True
+    return False
+
+
+def is_due(schedule: workspace.Schedule, state: dict[str, Any], queued: Callable[[datetime], bool],
+           now: datetime) -> bool:
+    """The due rule: the schedule is on, more than its period has passed since the later of the last harvest and
+    the last postponement, and a session was queued since (or the project was never harvested nor postponed)."""
+    if not schedule.background:
+        return False
+    since = max((t for t in (_parsed(state["last"]), _parsed(state["postponed"])) if t is not None), default=None)
+    if since is None:
+        return True
+    return now - since > timedelta(days=schedule.days) and queued(since)
+
+
+def due_line(cwd: Path) -> str | None:
+    """The harvest offer for the workspace of `cwd` when one is due (refreshing the hooks' cache), else None."""
+    with queries.reading(cwd, refer=[]) as view:
+        if view.project is None:
+            raise ToolError(operations.NOT_SET_UP)
+        folder = projects.settings_folder(view.store.conn, view.place) or view.place.root
+        wanted = workspace.schedule(folder)
+        state = load_state(view.store, view.project_id)
+        _, roots = roots_of(view)
+        owner = sources.Owner(view.project["id"], roots, registry.bindings(view.store.conn))
+        due = is_due(wanted, state, lambda since: queued_since(owner, since), base.now())
+        return render.harvest_due(wanted.days) if due else None
+
+
+def set_schedule(cwd: Path, wanted: workspace.Schedule) -> tuple[str, workspace.Schedule]:
+    """Write the schedule into the settings this workspace uses (turning it off keeps the period), and postpone the
+    offer by the new period: the user answered it with a change, not a yes. The folder written, as a real path, and
+    the schedule written."""
+    with queries.reading(cwd, refer=[]) as view:
+        if view.project is None:
+            raise ToolError(operations.NOT_SET_UP)
+        folder = projects.settings_folder(view.store.conn, view.place) or view.place.root
+        if not wanted.background:
+            try:
+                wanted = workspace.Schedule(background=False, days=workspace.schedule(folder).days)
+            except ToolError:
+                pass                                      # an unreadable table is simply replaced
+        workspace.write_schedule(folder, wanted)
+        if view.project_id:
+            stamp_time(view.store, view.project_id, "postponed")
+        return folder, wanted
+
+
+def postpone(cwd: Path) -> int:
+    """Postpone the harvest offer by one period (the user said not now); the period in days."""
+    with queries.reading(cwd, refer=[]) as view:
+        if view.project_id is None:
+            raise ToolError(operations.NOT_SET_UP)
+        folder = projects.settings_folder(view.store.conn, view.place) or view.place.root
+        stamp_time(view.store, view.project_id, "postponed")
+        return workspace.schedule(folder).days

@@ -5,7 +5,7 @@
   1. already set up (settings found and the folder bound): nothing changes
   2. the kind: a git checkout, a worktree, a worktree of a bare repository, or a folder without git
   3. a worktree joins its main checkout's project (made and bound first when needed, with the main checkout's
-     settings written) and starts with the main checkout's referred projects; anything else gets the project
+     settings written) and uses the main checkout's settings, writing none of its own; anything else gets the project
      already bound at this exact folder (named, with its decision count; `--new` starts a new project instead),
      else a new project named after the folder
   4. the settings (`.dmem/config.toml`, with a `.gitignore`) are written when missing
@@ -100,12 +100,19 @@ def init(cwd: Path, new: bool = False) -> list[str]:
         ToolError: `new` in a worktree (a worktree is never a separate project).
     """
     place = projects.locate(cwd)
+    if place.root == os.path.realpath(Path.home()):
+        raise ToolError("dmem is set up per project, not for the whole home folder: run `dmem init` in a project "
+                        "folder. Nothing was changed.")
     if new and place.kind == "worktree":
         raise ToolError("A worktree always uses its main checkout's project, so --new does not apply; nothing was "
                         "changed.")
     lines: list[str] = []
     with stores.opened() as store:
         bound = projects.project_of(store.conn, place)
+        uses = projects.settings_folder(store.conn, place)
+        if not place.set_up and bound is not None and uses is not None and uses != place.root:
+            return [f"This worktree uses the project and settings of {hide_home(uses)}: project "
+                    f"{_name(store.conn, bound)} (nothing changed)."]
         if place.set_up and bound is not None and not new:
             workspace.write_first(place.root, {})        # only puts back a missing .gitignore
             return [f"Already set up: this workspace is project {_name(store.conn, bound)} (nothing changed)."]
@@ -118,10 +125,20 @@ def init(cwd: Path, new: bool = False) -> list[str]:
         main = projects.main_checkout(store.conn, place)
     if main is not None:
         workspace.write_first(main, {})                  # the main checkout counts only with its own settings
-    lines.append(_settings(place, main))
+    if main is not None and identity_readable(main):
+        lines.append(f"It uses the settings in {hide_home(main)}/{workspace.FOLDER}/{workspace.FILE}.")
+    else:
+        lines.append(_settings(place, main))
+    with stores.opened() as store:                       # the caches see the settings just written
+        caches.refresh(store.conn, registry.project(store.conn, project_id))
     if made:
         lines.append(NEXT_STEPS)
     return lines
+
+
+def identity_readable(folder: str) -> bool:
+    """True when `folder`'s settings can be read by this process (so a worktree can use them)."""
+    return projects.settings_state(folder) == projects.READABLE
 
 
 def _settings(place: Place, main: str | None) -> str:

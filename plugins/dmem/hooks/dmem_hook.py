@@ -14,13 +14,30 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 HINT_LINES = 3
 SKILLS_LINE = ("Before settling a choice, use the recall-decisions skill; once a choice is settled, use the "
                "capture-decision skill.")
+# Copies of `dmem.render.HARVEST_QUESTION`, `HARVEST_DUE` and `HARVEST_STALE` (a test keeps them equal).
+HARVEST_QUESTION = (
+    "I might have missed invoking dmem in certain cases, so running a harvest periodically picks up any such "
+    "decisions from our recent conversations and notes. I can run it now in the background, and you can review what "
+    "it finds in the browser. Should I go ahead? I ask every {period}; tell me if you'd like it more often, less "
+    "often, or not at all.")
+HARVEST_DUE = (
+    "A harvest of this project's history is due (turned on in its dmem settings). Before starting on the user's "
+    "request, ask the user exactly this, word for word: \"{question}\" If they agree, run the harvest-decisions "
+    "skill in its background mode, in a background subagent, and go on with their request. Run dmem as `{dmem}`. "
+    "If they say not now, run "
+    "`dmem harvest later`. If they want it more often, less often or not at all, run `dmem harvest schedule <n>d` "
+    "or `dmem harvest schedule off`. When the harvest recorded something, tell the user only: \"The harvest picked "
+    "up <n> decisions; you can review them in the browser.\" (for one: \"1 decision\" and \"it\"), with no ids, "
+    "commands or folders; when it recorded nothing, say nothing.")
+HARVEST_STALE = ("This folder's dmem settings changed since dmem last ran here: run `dmem harvest due` "
+                 "and follow what it prints.")
 
 
 def data_home() -> Path:
@@ -73,7 +90,84 @@ def session_start(cwd: str, home: Path) -> list[str]:
         return []
     count = brief.get("count") or 0
     tally = f"{count} decision{'s' if count != 1 else ''}" if count else "no decisions yet"
-    return [f"Decision memory for {brief['name']}: {tally}.", SKILLS_LINE]
+    offer = harvest_line(cwd, str(project_id), index, brief, home)
+    return [f"Decision memory for {brief['name']}: {tally}.", SKILLS_LINE, *([offer] if offer else [])]
+
+
+def parsed(text: Any) -> datetime | None:
+    """An ISO time from the cache or the queue, or None."""
+    try:
+        return datetime.fromisoformat(str(text)) if text else None
+    except ValueError:
+        return None
+
+
+def cached_schedule(cwd: str, folders: dict[str, str], brief: dict[str, Any], home: Path) -> Any:
+    """The cached `[harvest]` schedule of the settings this folder uses (a dict), HARVEST_STALE when that settings
+    file changed since the cache was written, or None when the folder uses no settings file."""
+    rule = identity_rule()
+    folder = rule.settings_folder(rule.locate(Path(cwd), home), folders, home)
+    try:
+        mtime = (Path(folder) / ".dmem" / "config.toml").stat().st_mtime_ns if folder else None
+    except OSError:
+        mtime = None
+    schedule = ((brief.get("harvest") or {}).get("schedules") or {}).get(folder)
+    if mtime is None:
+        return None
+    return schedule if isinstance(schedule, dict) and schedule.get("mtime") == mtime else HARVEST_STALE
+
+
+def harvest_line(cwd: str, project_id: str, index: dict[str, Any], brief: dict[str, Any], home: Path) -> str | None:
+    """The harvest offer when one is due, by the commands' rule (`dmem harvest due`) on the cached schedule; the line
+    sending the agent to `dmem harvest due` when the settings file changed since the cache; else None."""
+    folders = index.get("folders") or {}
+    schedule = cached_schedule(cwd, folders, brief, home)
+    if not isinstance(schedule, dict):
+        return schedule
+    if schedule.get("error") or not schedule.get("background"):
+        return None
+    days = int(schedule.get("days") or 7)
+    entry = brief.get("harvest") or {}
+    times = [t for t in (parsed(entry.get("last")), parsed(entry.get("postponed"))) if t is not None]
+    since = max(times) if times else None
+    waited = since is None or datetime.now(timezone.utc) - since > timedelta(days=days)  # noqa: UP017  # Python 3.9
+    if not waited or (since is not None and not queued_since(project_id, since, folders, home)):
+        return None
+    return HARVEST_DUE.format(question=HARVEST_QUESTION.format(period="day" if days == 1 else f"{days} days"),
+                              dmem=dmem_command())
+
+
+def dmem_command() -> str:
+    """How the agent runs this plugin's dmem (as `dmem.render.dmem_command` writes it): the plugin folder is the one
+    above this script's folder, with the home folder as `$HOME`."""
+    root, home = os.path.realpath(Path(__file__).resolve().parent.parent), os.path.realpath(Path.home())
+    shown = "$HOME" + root[len(home):] if root == home or root.startswith(home + os.sep) else root
+    return f'uv run --project "{shown}" dmem'
+
+
+def queued_since(project_id: str, since: datetime, folders: dict[str, str], home: Path) -> bool:
+    """True when the queue holds a session of this project (by the identity rule) that finished after `since`."""
+    rule = identity_rule()
+    seen: dict[str, bool] = {}
+    try:
+        lines = (home / "harvest" / "queue.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for line in reversed(lines):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        at, cwd = parsed(record.get("at")), record.get("cwd")
+        if at is None or at <= since or not isinstance(cwd, str):
+            continue
+        if cwd not in seen:
+            seen[cwd] = os.path.isdir(cwd) and rule.lookup(rule.locate(Path(cwd), home), folders, home) == project_id
+        if seen[cwd]:
+            return True
+    return False
 
 
 def words(text: str) -> set[str]:

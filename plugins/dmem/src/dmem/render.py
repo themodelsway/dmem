@@ -5,8 +5,10 @@ project always carry `direction_of_use`, and a response holding any of them carr
 """
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Final
 
 from dmem import ids
@@ -24,6 +26,25 @@ ENSURE: Final[str] = ("No business or project-specific details from other projec
 SUMMARY_FIELDS: Final[tuple[str, ...]] = ("title", "problem", "decision", "why", "consequences")
 CARD_FIELDS: Final[tuple[str, ...]] = ("context", "rejected", "note")
 LINE_WIDTH: Final[int] = 120
+HARVEST_QUESTION: Final[str] = (
+    "I might have missed invoking dmem in certain cases, so running a harvest periodically picks up any such "
+    "decisions from our recent conversations and notes. I can run it now in the background, and you can review what "
+    "it finds in the browser. Should I go ahead? I ask every {period}; tell me if you'd like it more often, less "
+    "often, or not at all.")
+HARVEST_DUE: Final[str] = (
+    "A harvest of this project's history is due (turned on in its dmem settings). Before starting on the user's "
+    "request, ask the user exactly this, word for word: \"{question}\" If they agree, run the harvest-decisions "
+    "skill in its background mode, in a background subagent, and go on with their request. Run dmem as `{dmem}`. "
+    "If they say not now, run "
+    "`dmem harvest later`. If they want it more often, less often or not at all, run `dmem harvest schedule <n>d` "
+    "or `dmem harvest schedule off`. When the harvest recorded something, tell the user only: \"The harvest picked "
+    "up <n> decisions; you can review them in the browser.\" (for one: \"1 decision\" and \"it\"), with no ids, "
+    "commands or folders; when it recorded nothing, say nothing.")
+HARVEST_STALE: Final[str] = ("This folder's dmem settings changed since dmem last ran here: run `dmem harvest due` "
+                             "and follow what it prints.")
+HARVEST_DONE: Final[str] = "The harvest picked up {count} {noun}; you can review {them} in the browser."
+"""The fixed texts of the harvest offer (harvest and session-hooks specs); the hook script holds copies of the first
+three, and tests compare them byte for byte."""
 
 
 def item(row: dict[str, Any], origin: str, short: str, card: bool = False) -> dict[str, Any]:
@@ -233,3 +254,28 @@ def markdown(items: Sequence[dict[str, Any]], title: str) -> str:
             if one.get("consequences"):
                 out += [f"**Consequences.** {one['consequences']}", ""]
     return "\n".join(out)
+
+
+def period(days: int) -> str:
+    """A harvest period in words: `day`, `7 days`."""
+    return "day" if days == 1 else f"{days} days"
+
+
+def harvest_done(count: int) -> str:
+    """The closing line of a background harvest that recorded `count` decisions."""
+    return HARVEST_DONE.format(count=count, noun="decision" if count == 1 else "decisions",
+                               them="it" if count == 1 else "them")
+
+
+def dmem_command(plugin_root: Path) -> str:
+    """How the agent runs this plugin's dmem: `uv run --project "<plugin folder>" dmem`, the home folder as `$HOME`."""
+    root, home = os.path.realpath(plugin_root), os.path.realpath(Path.home())
+    shown = "$HOME" + root[len(home):] if root == home or root.startswith(home + os.sep) else root
+    return f'uv run --project "{shown}" dmem'
+
+
+def harvest_due(days: int, plugin_root: Path | None = None) -> str:
+    """The session-note line that asks the agent to offer a harvest, with the fixed question for `days` and the
+    command that runs this plugin's dmem (the plugin this package belongs to, unless given)."""
+    root = plugin_root or Path(__file__).resolve().parents[2]
+    return HARVEST_DUE.format(question=HARVEST_QUESTION.format(period=period(days)), dmem=dmem_command(root))

@@ -75,13 +75,13 @@ Conventions shared by all commands:
 
 | Subcommand | Arguments and options | What it does |
 |---|---|---|
-| `dmem init` | `--new`, `--cwd DIR` | Create the data home if it is missing and set up this workspace; safe to repeat. It works out where it is: a folder already set up changes nothing; a git worktree joins its main checkout's project (made first when needed) and starts with the main checkout's referred projects; a git checkout or a folder without git uses the project already bound to this exact folder, else a new project named after the folder. When it reuses a project because the settings were missing, it names the project and its decision count: without git, dmem cannot tell deleted settings from a different project at the same path. `--new` starts a new project instead (the earlier one keeps its decisions; see them in `dmem ui`); it is refused in a worktree. It then writes `.dmem/config.toml` and `.dmem/.gitignore` when missing, and `.gitignore` alone whenever it is missing. |
+| `dmem init` | `--new`, `--cwd DIR` | Create the data home if it is missing and set up this workspace; safe to repeat. It works out where it is: a folder already set up changes nothing; a git worktree joins its main checkout's project (made first when needed) and uses the main checkout's settings, writing none of its own; a git checkout or a folder without git uses the project already bound to this exact folder, else a new project named after the folder. When it reuses a project because the settings were missing, it names the project and its decision count: without git, dmem cannot tell deleted settings from a different project at the same path. `--new` starts a new project instead (the earlier one keeps its decisions; see them in `dmem ui`); it is refused in a worktree. It then writes `.dmem/config.toml` and `.dmem/.gitignore` when missing, and `.gitignore` alone whenever it is missing. |
 
 ### `status`
 
 | Subcommand | Arguments and options | What it does |
 |---|---|---|
-| `dmem status` | `--setup`, `--cwd DIR`, `--format json\|text` | The data home, the workspace and its kind (git checkout, git worktree or folder without git), this project and its sharing, its decision count, the number of shared tech decisions visible from the referred projects, in JSON only, for diagnostics, the search engine (`fts5`, or `built-in` when SQLite has no FTS5) and the schema version, and each referred project left out on this run with its reason (`referred_skipped`). With `--setup`, one word only, for the skills: `ok`, `not-initialized` (no data home yet), `store-error` (the database cannot be opened) or `no-workspace` (this folder is not set up; `dmem init` sets it up). |
+| `dmem status` | `--setup`, `--cwd DIR`, `--format json\|text` | The data home, the workspace and its kind (git checkout, git worktree or folder without git), this project and its sharing, its decision count, the number of shared tech decisions visible from the referred projects, in JSON only, for diagnostics, the search engine (`fts5`, or `built-in` when SQLite has no FTS5) and the schema version, and each referred project left out on this run with its reason (`referred_skipped`). With `--setup`, one word only, for the skills: `ok`, `not-initialized` (no data home yet), `store-error` (the database cannot be opened) or `no-workspace` (this folder is not set up; `dmem init` sets it up). A worktree that uses its set-up main checkout's settings is `ok`. |
 
 A command in a folder that is not set up changes nothing and says to run `dmem init`.
 
@@ -149,11 +149,14 @@ elsewhere after the page showed it is refused. To see what an agent in a project
 A project is told by its folder's local path. `dmem init` binds a workspace folder to a project in the database;
 the settings file never holds a database key, and dmem never runs git or reads a remote.
 
-- The workspace is the nearest folder holding `.dmem/config.toml`, not above a git checkout's top folder (or the
-  home folder); else the checkout's top folder; else the folder itself.
+- Inside a git checkout, the workspace is the nearest folder holding `.dmem/config.toml`, not above the checkout's
+  top folder; else the top folder. Outside git, it is the folder itself: dmem looks at no folder above it, the way
+  Codex finds its project root. So a session started in a subfolder of a non-git project is a workspace of its own.
 - A folder is its project only while `.dmem/config.toml` there can be opened by the running session. A folder
   replaced at the same path, or one the agent's sandbox may not read, shows nothing, in commands and in the hooks.
-- A git worktree belongs to its main checkout's project; it is never a separate project.
+- A git worktree belongs to its main checkout's project; it is never a separate project. Without settings of its
+  own, it uses the main checkout's settings file (referred projects included), and `dmem init` there changes nothing.
+- `dmem init` refuses your home folder: set up each project folder instead.
 - A moved or recloned folder is a new path, so it is a new project until it is linked ([`project link`](#project)).
 
 ## Referred projects
@@ -177,8 +180,8 @@ infra = "../infra"
   those referred projects are used, and each must pass the checks or the command fails. `--refer-other-projects
   none` shows this project only and does not read the settings file at all. A referred project left out is named,
   with the reason, under `referred_skipped`.
-- `dmem init` writes the file with no referred project (a worktree starts with its main checkout's). It never
-  changes an existing file; edit it to add or remove projects.
+- `dmem init` writes the file with no referred project (a worktree uses its main checkout's file and gets none of
+  its own). It never changes an existing file; edit it to add or remove projects.
 
 ## What crosses projects
 
@@ -219,6 +222,9 @@ project is bound there, or when it has nothing useful to say:
 
 - **Session start:** two lines: the project and how many decisions it has (`no decisions yet` before the first), and a
   line naming the recall and capture skills. No decision is listed, to keep the session's context small; the agent looks decisions up when it needs them.
+  When a harvest is due, a third line asks the agent to offer one in fixed words (see
+  [harvest-decisions](guides/harvest-decisions.md#harvest-on-a-schedule)); when the settings file was edited since dmem
+  last ran there, the line sends the agent to `dmem harvest due` instead.
 - **Each prompt:** when the prompt names a topic of this project's decisions, up to 3 lines with the topic, the
   count and the ids. Other projects' topics are never hinted: the hooks cannot tell which referred projects the
   session may read.
@@ -227,7 +233,7 @@ project is bound there, or when it has nothing useful to say:
 
 Every `dmem` command refreshes the caches in `cache/` from the database it already has open: `index.json` (the
 bound folders and their project ids; no names, decisions or topics) and `brief/<project>.json` (one project's own
-decision count and topics). The caches are eventually consistent: when two commands refresh at the same moment, the
+decision count and topics, and its harvest dates and schedule). The caches are eventually consistent: when two commands refresh at the same moment, the
 next command in that project corrects them. `dmem rebuild --all` and `dmem restore` clear them, and they can be deleted at any time.
 
 To keep the skills but turn off the brief and hints: in Codex, do not trust the dmem hooks, or turn them off one by one

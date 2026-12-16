@@ -156,10 +156,20 @@ infra = "../infra"
 Each entry is a label and a folder (absolute, starting with `~`, or relative to the workspace). See
 [Referred projects](../manual.md#referred-projects) for when one is used.
 
+```toml
+[harvest]
+background = true     # false: the agent never offers a harvest of this project
+frequency = "7d"      # offer one once more than this many days have passed since the last harvest
+```
+
+A missing table means these defaults. A worktree without settings of its own uses its main checkout's file.
+
 ## Hook files
 
 - `cache/index.json`: the bound folders and their project ids, and the event number they reflect; no names,
   decisions or topics.
 - `cache/brief/<project id>.json`: one project's name, its accepted decision count, and its topics with their
-  decision ids, for the session-start lines and the prompt hints. It holds no titles or other decision text.
+  decision ids, for the session-start lines and the prompt hints. It holds no titles or other decision text. Its
+  `harvest` entry holds the last complete harvest and the last postponement, and the `[harvest]` schedule of each of
+  the project's folders with settings, with that file's modification time.
 - `harvest/queue.jsonl`: one line per ended session: session id, transcript path, folder and time.

@@ -1,5 +1,6 @@
 """session-hooks spec: the hook script that the agents run (`plugins/dmem/hooks/dmem_hook.py`)."""
 import ast
+import importlib.util
 import json
 import os
 import shutil
@@ -7,7 +8,9 @@ import statistics
 import subprocess
 import time
 import unittest
+from datetime import UTC, datetime, timedelta
 
+from dmem import render
 from tests.cli.support import CliCase
 from tests.hooks.support import HOOK, IDENTITY, run_hook
 from tests.support import PLUGIN_ROOT, needs_git, refer, worktree
@@ -17,6 +20,7 @@ class SessionStartTests(CliCase):
     def test_brief_names_the_project_count_and_skills_and_no_decision(self):
         for n in range(7):
             self.record(self.a, title=f"Choice {n}", decided_at=f"2026-0{n + 1}-01")
+        self.dmem("harvest", "later", "--cwd", self.a)             # no harvest offer in this test
         result = run_hook("session-start", {"cwd": str(self.a)}, self.home)
         lines = result.stdout.splitlines()
         self.assertEqual(result.returncode, 0)
@@ -27,6 +31,7 @@ class SessionStartTests(CliCase):
         self.assertNotIn("Choice", result.stdout)
 
     def test_a_project_with_no_decisions_yet_still_gets_the_brief(self):
+        self.dmem("harvest", "later", "--cwd", self.a)
         result = run_hook("session-start", {"cwd": str(self.a)}, self.home)
         lines = result.stdout.splitlines()
         self.assertEqual(result.returncode, 0)
@@ -41,6 +46,75 @@ class SessionStartTests(CliCase):
         inner = repo / "src" / "deep"
         inner.mkdir(parents=True)
         self.assertIn("gamma", run_hook("session-start", {"cwd": str(inner)}, self.home).stdout)
+
+
+class HarvestOfferTests(CliCase):
+    """session-hooks spec: the harvest due line, by the same rule as `dmem harvest due`."""
+
+    def lines(self, folder) -> list[str]:
+        return run_hook("session-start", {"cwd": str(folder)}, self.home).stdout.splitlines()
+
+    def age_cache(self, days: int) -> None:
+        """Make the cached postponement `days` old, as if the user said not now that long ago."""
+        self.dmem("harvest", "later", "--cwd", self.a)
+        (path,) = [p for p in (self.home / "cache" / "brief").glob("*.json")
+                   if json.loads(p.read_text(encoding="utf-8"))["name"] == "alpha"]
+        brief = json.loads(path.read_text(encoding="utf-8"))
+        brief["harvest"]["postponed"] = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
+        path.write_text(json.dumps(brief), encoding="utf-8")
+
+    def queue(self, folder) -> None:
+        line = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "session_id": "s", "cwd": str(folder),
+                "transcript_path": str(folder / "s.jsonl")}
+        (self.home / "harvest").mkdir(exist_ok=True)
+        with (self.home / "harvest" / "queue.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(line) + "\n")
+
+    def test_a_project_never_harvested_gets_the_offer_word_for_word(self):
+        self.assertEqual(self.lines(self.a)[2], render.harvest_due(7))
+
+    def test_not_now_and_off_print_no_offer(self):
+        self.dmem("harvest", "later", "--cwd", self.a)
+        self.assertEqual(len(self.lines(self.a)), 2)
+        self.dmem("harvest", "schedule", "off", "--cwd", self.b)
+        self.assertEqual(len(self.lines(self.b)), 2)
+
+    def test_due_after_the_period_only_with_a_session_queued_since(self):
+        self.age_cache(8)
+        self.assertEqual(len(self.lines(self.a)), 2)              # nothing worked on since
+        self.queue(self.a)
+        self.assertEqual(self.lines(self.a)[2], render.harvest_due(7))
+
+    def test_not_due_within_the_period(self):
+        self.age_cache(3)
+        self.queue(self.a)
+        self.assertEqual(len(self.lines(self.a)), 2)
+
+    def test_settings_edited_by_hand_send_the_agent_to_dmem(self):
+        self.dmem("harvest", "later", "--cwd", self.a)
+        settings = self.a / ".dmem" / "config.toml"
+        time.sleep(0.01)
+        settings.write_text(settings.read_text(encoding="utf-8").replace('"7d"', '"3d"'), encoding="utf-8")
+        self.assertEqual(self.lines(self.a)[2], render.HARVEST_STALE)
+        self.assertEqual(self.dmem("harvest", "due", "--cwd", self.a)[1], "")   # postponed just now
+        self.assertEqual(len(self.lines(self.a)), 2)              # the command refreshed the cache
+
+    def test_a_worktree_uses_its_main_checkouts_schedule(self):
+        main = self.home / "work" / "main"
+        wt = worktree(self, main, self.home / "work" / "wt")
+        self.assertEqual(self.dmem("init", "--cwd", main)[0], 0)
+        self.assertEqual(self.lines(wt)[2], render.harvest_due(7))
+        self.dmem("harvest", "schedule", "off", "--cwd", wt)
+        self.assertIn('background = false', (main / ".dmem" / "config.toml").read_text(encoding="utf-8"))
+        self.assertEqual(len(self.lines(wt)), 2)
+
+    def test_the_hooks_texts_are_the_commands_texts(self):
+        spec = importlib.util.spec_from_file_location("dmem_hook_copy", HOOK)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for name in ("HARVEST_QUESTION", "HARVEST_DUE", "HARVEST_STALE"):
+            self.assertEqual(getattr(module, name), getattr(render, name), name)
 
 
 class IdentityRuleTests(CliCase):
@@ -65,12 +139,21 @@ class IdentityRuleTests(CliCase):
         self.assertIn("alpha", self.brief(self.a))
         self.assertEqual(self.brief(nested), "")
 
-    def test_a_subfolder_of_a_set_up_folder_is_that_project(self):
+    def test_a_subfolder_without_git_is_its_own_workspace(self):
         self.record(self.a)
         inner = self.a / "notes"
         inner.mkdir()
-        self.assertEqual(self.json_of("recall", "--cwd", inner)["project"]["name"], "alpha")
-        self.assertIn("alpha", self.brief(inner))
+        self.assertIsNone(self.json_of("recall", "--cwd", inner)["project"])
+        self.assertEqual(self.brief(inner), "")
+
+    def test_a_subfolder_of_a_set_up_checkout_is_that_project(self):
+        repo = needs_git(self, self.home / "work" / "delta")
+        self.assertEqual(self.dmem("init", "--cwd", repo)[0], 0)
+        self.record(repo)
+        inner = repo / "src" / "api"
+        inner.mkdir(parents=True)
+        self.assertEqual(self.json_of("recall", "--cwd", inner)["project"]["name"], "delta")
+        self.assertIn("delta", self.brief(inner))
 
     def test_a_worktree_gets_its_main_checkouts_brief(self):
         main = self.home / "work" / "main"

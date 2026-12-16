@@ -28,10 +28,10 @@ def setup_state(cwd: Path) -> str:
         with stores.opened() as store:
             if stores.quick_check(store):
                 return "store-error"
-            place, project = operations.project_here(store, cwd)
+            _, project = operations.project_here(store, cwd)
     except stores.StoreError:
         return "store-error"
-    return "ok" if project is not None and place.set_up else "no-workspace"
+    return "ok" if project is not None else "no-workspace"    # bound with readable settings (own or main's)
 
 
 def _location(place: projects.Place) -> str:

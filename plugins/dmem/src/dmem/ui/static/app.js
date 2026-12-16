@@ -63,7 +63,10 @@ const $ = id => document.getElementById(id);
 const pname = id => PNAME.get(id) || id;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-let ROWS = [], BYKEY = new Map(), PROJECTS = [], PNAME = new Map(), CONCERN_ROWS = CONCERNS;
+let ROWS = [], BYKEY = new Map(), PROJECTS = [], PNAME = new Map(), CONCERN_ROWS = CONCERNS, HARVEST = {};
+const NOTE_ASK = "Not finding a decision?";
+const noteOpen = () => !$("hnote").hidden;
+const noteLink = () => `<span class="notelink"><button type="button" class="linkish" data-hnote aria-controls="hnote" aria-expanded="${noteOpen()}">${NOTE_ASK} <span class="caret" aria-hidden="true">▸</span></button></span>`;
 let loadedAny = false;
 const state = { q: "", scope: "", by: "", concern: "", project: "", term: "", status: "", tab: "tech", tq: "", group: "none",
   sort: "new", sel: null, editing: null, action: null, msg: null, view: "browse", before: "", picked: new Set(),
@@ -78,6 +81,7 @@ async function load(keepKey) {
   if (!response.ok) { $("results").innerHTML = `<p class="empty">${esc(data.error || "The decisions could not be loaded.")}</p>`; return; }
   loadedAny = any;
   // a project is keyed by its id; two projects with one name are told apart by the end of their ids
+  HARVEST = data.harvest || {};
   ROWS = data.items.map((item, i) => ({ id: i, key: item.id, project: item.project_id || "", draft: item }));
   BYKEY = new Map(ROWS.map(r => [r.key, r]));
   const names = new Map(ROWS.map(r => [r.project, r.draft.project || r.project]));
@@ -133,12 +137,30 @@ function segs(id, key, options) {
   $(id).onclick = e => { const b = e.target.closest("button"); if (b) { state[key] = b.dataset.v; render(); } }; }
 
 // ---------------------------------------------------------------- overview: concerns by project, topic index
+// a project whose harvest offer is off, or whose last harvest is older than twice its period, is marked
+function harvestMark(p) {
+  const h = HARVEST[p]; if (!h) return "";
+  const last = h.last ? new Date(h.last) : null;
+  const late = last && (Date.now() - last.getTime()) > 2 * h.days * 864e5;
+  if (h.background && !late) return "";
+  const said = h.background ? `Background harvest every ${h.days === 1 ? "day" : h.days + " days"}` : "Background harvest off";
+  const tip = `${said} · last harvest ${last ? last.toISOString().slice(0, 10) : "never"}`;
+  return ` <span class="hmark" title="${esc(tip)}" aria-label="${esc(tip)}">◷</span>`; }
+
+let noteOpener = null;
+function toggleNote(opener) {
+  const note = $("hnote"), open = note.hidden;
+  if (open && opener) (opener.closest("#results") ? $("results") : $("intro")).after(note);
+  note.hidden = !open;
+  document.querySelectorAll("[data-hnote]").forEach(b => b.setAttribute("aria-expanded", String(open)));
+  if (open) { noteOpener = opener; note.focus(); } else if (noteOpener) { noteOpener.focus(); noteOpener = null; } }
+
 function matrix() {
   const pool = filtered("matrix");
   const count = (c, p) => pool.filter(r => (!c || concernsOf(r).includes(c)) && (!p || r.project === p)).length;
   const shownRows = pool.length ? CONCERN_ROWS.filter(([c]) => count(c, "") || state.concern === c) : CONCERN_ROWS;
   const max = Math.max(1, ...shownRows.flatMap(([c]) => PROJECTS.map(p => count(c, p))));
-  let h = `<colgroup><col class="label">${PROJECTS.map(() => "<col>").join("")}<col class="sum"></colgroup><thead><tr><th></th>${PROJECTS.map(p => `<th class="${state.project === p ? "on" : ""}"><button data-p="${esc(p)}">${esc(pname(p)).replace(/-/g, "-<wbr>")}</button></th>`).join("")}<th>All</th></tr></thead><tbody>`;
+  let h = `<colgroup><col class="label">${PROJECTS.map(() => "<col>").join("")}<col class="sum"></colgroup><thead><tr><th></th>${PROJECTS.map(p => `<th class="${state.project === p ? "on" : ""}"><button data-p="${esc(p)}">${esc(pname(p)).replace(/-/g, "-<wbr>")}</button>${harvestMark(p)}</th>`).join("")}<th>All</th></tr></thead><tbody>`;
   for (const [c, label] of shownRows) {
     h += `<tr class="${ck(c)}"><th class="${state.concern === c ? "on" : ""}"><button data-c="${esc(c)}"><i class="swatch"></i>${esc(label)}</button></th>`;
     for (const p of PROJECTS) { const n = count(c, p), v = n / max;
@@ -238,7 +260,7 @@ function results() {
   const noun = { browse: "decisions", review: "to review", cleanup: "no longer in effect" }[state.view];
   $("summary").innerHTML = `<b>${rows.length}</b> ${noun}` + chipsHtml();
   bulk(rows);
-  if (!ROWS.length) { $("results").innerHTML = `<p class="empty">No decisions yet. They appear here once an agent or you record them with <code>dmem record</code>.</p>`; return rows; }
+  if (!ROWS.length) { $("results").innerHTML = `<p class="empty">No decisions yet. They appear here once an agent or you record them with <code>dmem record</code>.${noteLink()}</p>`; return rows; }
   if (!rows.length) { $("results").innerHTML = emptyText(); return rows; }
   $("results").innerHTML = grouped(rows).filter(g => g[2].length).map(([label, c, rs, fam]) => `<section class="group">${label ? `<h3>${c ? `<i class="swatch ${ck(c)}"></i>` : ""}${esc(label)} <small>${fam ? esc(fam) + ", " : ""}${rs.length}</small></h3>` : ""}
     <ul class="list">${rs.map(row).join("")}</ul></section>`).join("");
@@ -249,11 +271,11 @@ function emptyText() {
     || (state.view === "cleanup" && state.before);
   const clear = filters ? ` <button id="reset">Clear the filters</button> to see more.` : "";
   const n = ROWS.length, all = `${n} decision${n === 1 ? "" : "s"}`;
-  if (state.view === "review" && !ROWS.some(pending)) return `<p class="empty">Nothing to review: ${n === 1 ? "the one decision is" : `all ${all} are`} confirmed. When an agent draws decisions from past conversations (a harvest), they wait here until you confirm or retract them.</p>`;
+  if (state.view === "review" && !ROWS.some(pending)) return `<p class="empty">Nothing to review: ${n === 1 ? "the one decision is" : `all ${all} are`} confirmed. When an agent draws decisions from past conversations (a harvest), they wait here until you confirm or retract them.${noteLink()}</p>`;
   if (state.view === "cleanup" && ROWS.every(r => r.draft.status === "accepted")) return `<p class="empty">Nothing to clean up: ${n === 1 ? "the one decision is" : `all ${all} are`} still in effect. Decisions show up here once they are replaced, deprecated or retracted.</p>`;
   if (state.view === "review") return `<p class="empty">Nothing to review${filters ? " under these filters" : ""}. Decisions drawn from past conversations wait here until you confirm or retract them.${clear}</p>`;
   if (state.view === "cleanup") return `<p class="empty">Nothing to clean up${filters ? " under these filters" : ": every decision is in effect"}.${clear}</p>`;
-  return `<p class="empty">No decisions match these filters.${filters ? clear : ""}</p>`; }
+  return `<p class="empty">No decisions match these filters.${filters ? clear : ""}${noteLink()}</p>`; }
 
 // the bar above the list in Review and Clean up: select what is shown, then act on it
 const chosen = rows => rows.filter(r => state.picked.has(r.key));
@@ -519,7 +541,8 @@ function nav() {
     title="${esc(tip)}">${label}${k === "review" && n ? ` <span class="badge" aria-label="${n} waiting">${n}</span>` : ""}</button>`).join("");
   $("ov").hidden = state.view !== "browse";
   $("intro").hidden = !INTRO[state.view];
-  $("intro").textContent = INTRO[state.view] || "";
+  $("intro").innerHTML = esc(INTRO[state.view] || "") + (state.view === "review"
+    ? ` <button type="button" class="info" data-hnote aria-controls="hnote" aria-expanded="${noteOpen()}" aria-label="${NOTE_ASK}" title="${NOTE_ASK}">?</button>` : "");
   $("status-box").hidden = state.view === "review";
   $("before-box").hidden = state.view !== "cleanup";
   $("status").innerHTML = STATUSES.filter(([v]) => state.view !== "cleanup" || v !== "")
@@ -544,6 +567,8 @@ function render() {
   record(); }
 
 document.addEventListener("click", e => {
+  if (e.target.closest("[data-hnote]")) { toggleNote(e.target.closest("[data-hnote]")); return; }
+  if (e.target.closest("[data-hnote-close]")) { toggleNote(null); return; }
   const ed = e.target.closest("[data-edit]"); if (ed) { Object.assign(state, { editing: ed.dataset.edit, action: null, msg: null }); record(); return; }
   if (e.target.closest("[data-cancel]")) { Object.assign(state, { editing: null, action: null }); record(); return; }
   const act = e.target.closest("[data-act]");
@@ -593,6 +618,7 @@ $("status").addEventListener("change", e => { state.status = e.target.value;
   if (NEEDS_RETRACTED.has(state.status) && !loadedAny) load(ROWS[state.sel] && ROWS[state.sel].key); else render(); });
 $("before").addEventListener("change", e => { state.before = e.target.value; render(); });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("hnote").hidden) { toggleNote(null); e.stopPropagation(); return; }
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   if (e.key === "/" && !typing) { e.preventDefault(); $("q").focus(); }
   if (e.key === "o" && !typing && state.view === "browse") ov.open = !ov.open;

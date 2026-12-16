@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dmem import base, caches, config, ids, ledger, operations, registry, render, search, stores, workspace
+from dmem import base, caches, config, ids, ledger, operations, projects, registry, render, search, stores, workspace
 from dmem.base import ToolError
 from dmem.ledger import Scope
 from dmem.projects import Place
@@ -71,7 +71,8 @@ def reading(cwd: Path, refer: list[str] | None = None) -> Iterator[View]:
     with stores.opened() as store:
         place, project = operations.project_here(store, cwd)
         found = ([] if project is None or refer == []
-                 else workspace.checked(store.conn, place.root, project["id"], refer))
+                 else workspace.checked(store.conn, projects.settings_folder(store.conn, place) or place.root,
+                                        project["id"], refer))
         shown = workspace.visible(found, refer)
         skipped = tuple(r for r in found if r.reason is not None and (refer is None or r.name in refer))
         names = {r.name: r.project_id for r in found if r.project_id}

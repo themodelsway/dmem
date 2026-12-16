@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from dmem import base, curation, ids, ledger, operations, registry, render, search, stores
+from dmem import base, curation, ids, ledger, operations, registry, render, search, stores, workspace
 from dmem.base import ToolError
 from dmem.ledger import Scope
 
@@ -38,7 +38,23 @@ def owner_view(include_retracted: bool) -> dict[str, Any]:
             forms = ids.short_forms([r["id"] for r in rows])
             items.extend(_owner_item(conn, project, r, forms[r["id"]]) for r in rows
                          if include_retracted or r["status"] != "retracted")
-    return {"dmem": render.FORMAT_VERSION, "kind": "ui", "items": items}
+        harvest = {p["id"]: _harvest(conn, p["id"]) for p in registry.projects(conn)}
+    return {"dmem": render.FORMAT_VERSION, "kind": "ui", "items": items, "harvest": harvest}
+
+
+def _harvest(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
+    """A project's harvest offer for the page: the schedule of its first folder with readable settings (the
+    defaults when none can be read), and the time of its last complete harvest."""
+    state = ledger.meta_get(conn, project_id, "harvest")
+    last = state.get("last") if isinstance(state, dict) else None
+    for folder in (f["path"] for f in registry.folders(conn, project_id)):
+        if workspace.settings_path(folder).is_file():
+            try:
+                found = workspace.schedule(folder)
+            except ToolError:
+                continue
+            return {"background": found.background, "days": found.days, "last": last}
+    return {"background": True, "days": workspace.DEFAULT_DAYS, "last": last}
 
 
 def owner_item(project_id: str, decision_id: str) -> dict[str, Any]:

@@ -34,6 +34,14 @@ class OwnerViewTests(ApiCase):
         for key in ("project_id", "version", "decided_by", "approved_by", "topics", "links", "history", "context"):
             self.assertIn(key, items[0])
 
+    def test_each_projects_harvest_schedule_is_in_the_view(self):
+        self.dmem("harvest", "schedule", "off", "--cwd", self.b)
+        harvest = client().get("/api/view").json()["harvest"]
+        by_name = {self.json_of("status", "--cwd", f)["project"]["name"]: harvest[
+            self.json_of("status", "--cwd", f)["project"]["id"]] for f in (self.a, self.b)}
+        self.assertEqual(by_name["alpha"], {"background": True, "days": 7, "last": None})
+        self.assertEqual(by_name["beta"]["background"], False)
+
     def test_retracted_hidden_unless_status_any(self):
         kept, gone = self.record(self.a), self.record(self.a, title="Recorded in error")
         self.json_of("retract", gone["id"], "--cwd", self.a)
