@@ -192,15 +192,15 @@ folder, and Codex asks you to review the hooks again whenever those files change
    ```
 
    The last command shows dmem installed and enabled.
-2. Set dmem up from the same terminal, in your project folder. The plugin folder is
-   `~/.codex/plugins/cache/themodelsway/dmem/VERSION` (under `CODEX_HOME` instead of `~/.codex` if you set it);
-   `ls ~/.codex/plugins/cache/themodelsway/dmem/` shows the version.
+2. Set dmem up from the same terminal, in your project folder. Copy the two lines as they are: the second finds the
+   newest installed version of the plugin by itself (if you set `CODEX_HOME`, put it in place of `~/.codex`).
 
    ```sh
-   uv run --project "PLUGIN-FOLDER" dmem init
+   cd path/to/your-project
+   uv run --project "$(ls -td ~/.codex/plugins/cache/themodelsway/dmem/*/ | head -1)" dmem init
    ```
 
-   This creates the plugin's Python environment, downloads Python and the packages if needed, and creates dmem's
+   In a git worktree whose main checkout is already set up, it changes nothing and says so. This creates the plugin's Python environment, downloads Python and the packages if needed, and creates dmem's
    data folder. Run it outside Codex: the sandbox blocks all three.
 3. Allow the sandbox to write to the two folders a dmem command uses outside your project: dmem's data folder
    (`echo "${DMEM_HOME:-$HOME/.dmem}"` prints it) and uv's cache (`uv cache dir` prints it). Run both commands in the
@@ -209,8 +209,13 @@ folder, and Codex asks you to review the hooks again whenever those files change
    there; never add a second table). If your configuration uses named permission profiles (`default_permissions`
    and `[permissions]` tables) instead, grant the two folders in the profile you use; the two kinds of settings do
    not combine. You can also approve each request when Codex asks.
-4. Start `codex` in your project folder and check the setup by asking it to run
-   `uv run --project "PLUGIN-FOLDER" dmem status --setup`, which prints `ok`.
+4. Check the setup from the same folder; it prints `ok`:
+
+   ```sh
+   uv run --project "$(ls -td ~/.codex/plugins/cache/themodelsway/dmem/*/ | head -1)" dmem status --setup
+   ```
+
+   If you skip these steps, Codex tells you the command to run in your terminal the first time it needs dmem.
 5. Start a new session, open `/hooks` and trust the three dmem hooks. Without them there is no brief, no hints and
    no harvest queue; the skills work either way.
 6. First decision: the same as for Claude Code.

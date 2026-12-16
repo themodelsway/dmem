@@ -69,6 +69,11 @@ class SkillFileTests(unittest.TestCase):
         for word in ("dmem status --setup", "`ok`", "`not-initialized`", "`store-error`", "dmem init", "uv run --project"):
             self.assertIn(word, block)
 
+    def test_a_blocked_setup_gives_the_user_the_command_to_run(self):
+        block = shared_blocks(skill_text(SKILLS[0]))["preflight"]
+        self.assertIn("> The decision memory has to be set up once from your own terminal", block)
+        self.assertIn('`uv run --project "<plugin folder>" dmem init`', block)
+
     def test_no_agent_product_is_named(self):
         for name in SKILLS:
             self.assertEqual(agent_words(skill_text(name)), [], name)

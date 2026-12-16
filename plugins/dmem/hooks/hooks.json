@@ -7,7 +7,8 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py\" session-start",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "dmem: decision memory note"
           }
         ]
       }
@@ -18,7 +19,8 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py\" user-prompt",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "dmem: decision hints"
           }
         ]
       }
@@ -29,7 +31,8 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/dmem_hook.py\" session-end",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "dmem: queue session for harvest"
           }
         ]
       }

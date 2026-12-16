@@ -20,6 +20,13 @@ Every skill SHALL carry the same preflight block, between `<!-- shared:preflight
 - **WHEN** the preflight block in one skill differs from another's
 - **THEN** the test suite fails and names the block
 
+
+### Requirement: Setup blocked by a sandbox
+When the setup check or `dmem init` fails because it may not write (a sandbox, a read-only file system, a permission error), the preflight SHALL tell the user in fixed words to set dmem up once from their own terminal, followed by the exact `dmem init` command with the plugin folder's full path filled in, and SHALL NOT try to work around the block.
+
+#### Scenario: First use inside a sandbox
+- **WHEN** `dmem status --setup` fails with "permission denied" in a sandboxed session
+- **THEN** the agent tells the user the fixed sentence and shows `uv run --project "<the plugin folder>" dmem init` in a code block
 ### Requirement: Setup check on its own, setup said first
 The preflight SHALL tell the agent to run `dmem status --setup` as a command of its own and read its word before running any other `dmem` command, so a memory that is not set up yet causes no failed command. Whenever the agent ran `dmem init`, the setup line SHALL come first in its reply, even when the request was only to record or look something up.
 

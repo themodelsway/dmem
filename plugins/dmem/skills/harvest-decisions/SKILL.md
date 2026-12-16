@@ -32,6 +32,14 @@ has said yes.
     > The decision memory could not be opened. Run its status check when convenient.
 - If `uv` is missing, stop and tell the user:
   > The decision memory needs the uv tool, which is not installed.
+- If `dmem status --setup` or `dmem init` fails because it may not write (permission denied, operation not
+  permitted, read-only file system, or blocked by a sandbox), do not try to work around it: stop and tell the user
+  exactly this:
+  > The decision memory has to be set up once from your own terminal, and the agent allowed to write to its data
+  > folder, as its install guide describes. Run this in the project folder, then start a new session:
+
+  Then show this command in a code block of its own, with the plugin folder's full path in place of
+  `<plugin folder>`: `uv run --project "<plugin folder>" dmem init`.
 - **Always say it when you ran `dmem init`.** The setup line above belongs in your reply to the user, even when the
   request was only to record or look something up and nothing else went wrong: it is how the user learns that this
   folder now has a decision memory. Put it before the rest of the answer.
