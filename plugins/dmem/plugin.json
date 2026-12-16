@@ -1,6 +1,6 @@
 {
   "name": "dmem",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Decision memory for Claude Code and Codex: records the decisions you make with your agent along with their reasons, recalls them in later sessions, and lets you browse and edit them.",
   "license": "Apache-2.0",
   "keywords": [

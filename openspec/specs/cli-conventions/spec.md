@@ -107,6 +107,28 @@ On Unix, every folder and file `dmem` and its hooks create SHALL be readable by 
 - **WHEN** the database fails SQLite's integrity check
 - **THEN** `dmem status --setup` prints `store-error`, and other commands name the file and suggest `dmem restore`
 
+### Requirement: Codex sandbox advice
+When Codex is installed (`CODEX_HOME`, else `~/.codex`, exists) and the command does not run inside Claude Code, `dmem init` and `dmem status --format text` SHALL read Codex's `config.toml`, never write it, and, when its sandbox may not write the data home or uv's cache, end with what to add. JSON status SHALL carry the state under `codex_sandbox`.
+
+#### Scenario: Folders not allowed yet
+- **WHEN** `dmem init` runs and Codex's settings have no writable root covering the data home or uv's cache
+- **THEN** it ends with the table to add, the home folder written as `~`, and Codex's settings file is unchanged
+
+#### Scenario: Table already there, or profiles
+- **WHEN** Codex's settings already have `[sandbox_workspace_write]`, use permission profiles, or cannot be read
+- **THEN** the command names only the paths to add to that table's `writable_roots`, or the folders to allow in the profile
+
+#### Scenario: Already allowed
+- **WHEN** both folders are under Codex's writable roots or its sandbox mode is full access, and Claude Code's sandbox is off or allows both
+- **THEN** neither command says anything about a sandbox
+
+### Requirement: Claude Code sandbox advice
+When Claude Code's settings for the folder (user, project, project local) turn its sandbox on and its added write paths and directories do not cover the data home and uv's cache, `dmem init` and `dmem status --format text` SHALL end with the `sandbox.filesystem.allowWrite` entry to add, reading those files and never writing them. JSON status SHALL carry the state under `claude_sandbox`.
+
+#### Scenario: Claude Code's sandbox on
+- **WHEN** a Claude Code settings file for the folder sets `sandbox.enabled` to true and allows neither folder
+- **THEN** the command ends with `{"sandbox": {"filesystem": {"allowWrite": ["~/.dmem", "~/.cache/uv"]}}}` to add, and no settings file is changed
+
 ### Requirement: Backup
 `dmem backup` SHALL copy the database into a new dated folder under `backups/`, using SQLite's online backup, so that the copy is consistent even while other sessions are writing. It is whole-file maintenance and prints no decision content.
 

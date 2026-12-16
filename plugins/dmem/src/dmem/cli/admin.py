@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from dmem import backup, base, binding, common, ledger, operations, projects, queries, schema, search, stores
+from dmem import backup, base, binding, common, ledger, operations, projects, queries, sandbox_access, schema, search, stores
 from dmem.cli import args as shared
 
 
@@ -18,6 +18,9 @@ def cmd_init(args: argparse.Namespace) -> None:
         print(f"Moved {moved} project(s) from the earlier layout into one file; the old files are under "
               f"{common.hide_home(str(base.backups_dir()))}.")
     print("\n".join(binding.init(shared.folder(args), new=args.new)))
+    advice = sandbox_access.all_advice(shared.folder(args))
+    if advice:
+        print("\n" + "\n".join(advice))
 
 
 def setup_state(cwd: Path) -> str:
@@ -59,13 +62,18 @@ def cmd_status(args: argparse.Namespace) -> int:
             "full_text": "fts5" if search.has_fts(view.store.conn) else "built-in", "schema": schema.VERSION,
             "referred_skipped": [{"name": r.name, "reason": r.reason} for r in view.skipped]}
         kind = _location(view.place)
+    for access in sandbox_access.check(shared.folder(args)):
+        info[f"{access.agent}_sandbox"] = {"state": access.state,
+                                           "missing": [common.hide_home(p) for p in access.missing]}
+    advice = sandbox_access.all_advice(shared.folder(args))
     if args.format == "json":
         common.emit(common.dump_json(info))
     else:
         name = info["project"]["name"] if info["project"] else "not set up (run `dmem init`)"
         common.emit(f"data home {info['data_home']}\nworkspace {info['workspace']['folder']} ({kind})\n"
                     f"project   {name}\ndecisions {own}\nshared    {shared_count}\n"
-                    + "".join(f"(left out {r['name']}: {r['reason']})\n" for r in info["referred_skipped"]))
+                    + "".join(f"(left out {r['name']}: {r['reason']})\n" for r in info["referred_skipped"])
+                    + "".join(f"\n{line}" for line in advice) + ("\n" if advice else ""))
     return 0
 
 

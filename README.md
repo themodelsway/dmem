@@ -175,6 +175,10 @@ uv and `python3` are prerequisites on Windows as on the other systems ([Before y
 - **Update:** in a terminal, `claude plugin marketplace update themodelsway`, then
   `claude plugin update dmem@themodelsway`. A new session applies it.
 - **Remove:** `/plugin uninstall dmem@themodelsway`. Your decisions in `~/.dmem` are left alone.
+- **If you turned on Claude Code's sandbox:** it lets commands write only inside the project, and dmem also writes
+  to its data folder and uv's cache. `dmem status --format text` then ends with the entry to add to
+  `sandbox.filesystem.allowWrite` in `~/.claude/settings.json`, such as `"~/.dmem", "~/.cache/uv"`. Without it,
+  Claude asks to run each dmem command outside the sandbox. dmem reads these settings and never changes them.
 
 ## Install on Codex
 
@@ -200,22 +204,30 @@ folder, and Codex asks you to review the hooks again whenever those files change
    uv run --project "$(ls -td ~/.codex/plugins/cache/themodelsway/dmem/*/ | head -1)" dmem init
    ```
 
-   In a git worktree whose main checkout is already set up, it changes nothing and says so. This creates the plugin's Python environment, downloads Python and the packages if needed, and creates dmem's
-   data folder. Run it outside Codex: the sandbox blocks all three.
-3. Allow the sandbox to write to the two folders a dmem command uses outside your project: dmem's data folder
-   (`echo "${DMEM_HOME:-$HOME/.dmem}"` prints it) and uv's cache (`uv cache dir` prints it). Run both commands in the
-   environment you start Codex from, and add the full paths they print to `writable_roots` under
-   `[sandbox_workspace_write]` in `~/.codex/config.toml` (add them to the existing list if the table is already
-   there; never add a second table). If your configuration uses named permission profiles (`default_permissions`
-   and `[permissions]` tables) instead, grant the two folders in the profile you use; the two kinds of settings do
-   not combine. You can also approve each request when Codex asks.
+   In a git worktree whose main checkout is already set up, it changes nothing and says so. This creates the
+   plugin's Python environment, downloads Python and the packages if needed, and creates dmem's data folder. Run it
+   outside Codex: the sandbox blocks all three.
+3. Codex's sandbox lets commands write only inside your project, and dmem also writes to its data folder and uv's
+   cache. When Codex may not write them yet, step 2 ends by printing the lines to add to `~/.codex/config.toml`,
+   for example:
+
+   ```toml
+   [sandbox_workspace_write]
+   writable_roots = ["~/.dmem", "~/.cache/uv"]
+   ```
+
+   Paste them in (when the file already has that table, step 2 names only the paths to add to its list). dmem reads
+   Codex's settings and never changes them. If you use named permission profiles, it names the two folders to allow
+   in your profile instead. You can also approve each request when Codex asks.
 4. Check the setup from the same folder; it prints `ok`:
 
    ```sh
    uv run --project "$(ls -td ~/.codex/plugins/cache/themodelsway/dmem/*/ | head -1)" dmem status --setup
    ```
 
-   If you skip these steps, Codex tells you the command to run in your terminal the first time it needs dmem.
+   The same command with `status --format text` in place of `status --setup` shows the lines from step 3 again
+   while they are still missing. If you skip these steps, Codex tells you the command to run in your terminal the
+   first time it needs dmem.
 5. Start a new session, open `/hooks` and trust the three dmem hooks. Without them there is no brief, no hints and
    no harvest queue; the skills work either way.
 6. First decision: the same as for Claude Code.
