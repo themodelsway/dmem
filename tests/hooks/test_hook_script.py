@@ -95,9 +95,19 @@ class HarvestOfferTests(CliCase):
         settings = self.a / ".dmem" / "config.toml"
         time.sleep(0.01)
         settings.write_text(settings.read_text(encoding="utf-8").replace('"7d"', '"3d"'), encoding="utf-8")
-        self.assertEqual(self.lines(self.a)[2], render.HARVEST_STALE)
+        self.assertEqual(self.lines(self.a)[2], render.harvest_stale())
         self.assertEqual(self.dmem("harvest", "due", "--cwd", self.a)[1], "")   # postponed just now
         self.assertEqual(len(self.lines(self.a)), 2)              # the command refreshed the cache
+
+    def test_a_cache_from_an_older_dmem_sends_the_agent_to_dmem(self):
+        self.dmem("harvest", "later", "--cwd", self.a)
+        for path in (self.home / "cache" / "brief").glob("*.json"):
+            brief = json.loads(path.read_text(encoding="utf-8"))
+            brief.pop("harvest", None)
+            path.write_text(json.dumps(brief), encoding="utf-8")
+        line = self.lines(self.a)[2]
+        self.assertEqual(line, render.harvest_stale())
+        self.assertIn('run `uv run --project "', line)
 
     def test_a_worktree_uses_its_main_checkouts_schedule(self):
         main = self.home / "work" / "main"

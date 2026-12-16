@@ -224,7 +224,7 @@ project is bound there, or when it has nothing useful to say:
   line naming the recall and capture skills. No decision is listed, to keep the session's context small; the agent looks decisions up when it needs them.
   When a harvest is due, a third line asks the agent to offer one in fixed words (see
   [harvest-decisions](guides/harvest-decisions.md#harvest-on-a-schedule)); when the settings file was edited since dmem
-  last ran there, the line sends the agent to `dmem harvest due` instead.
+  last ran there, or dmem was just updated, the line sends the agent to `dmem harvest due` instead.
 - **Each prompt:** when the prompt names a topic of this project's decisions, up to 3 lines with the topic, the
   count and the ids. Other projects' topics are never hinted: the hooks cannot tell which referred projects the
   session may read.

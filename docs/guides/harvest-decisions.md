@@ -84,7 +84,7 @@ The shared commands `init` and `status` are in the [manual](../manual.md#command
 | `dmem harvest ingest FILE\|-` | `--cwd DIR`, `--format json\|text` | Takes `{"windows": [ids read], "drafts": [decision drafts]}`. In one transaction it skips a draft whose `source.hash` is already recorded (or repeated in the batch; listed under `repeats`), records the rest as unreviewed, all or nothing, and marks the windows done so they are not handed out again. A draft without `decided_at` is dated now and listed under `undated`, with a note: give each draft its window's `at` and `precision`. |
 | `dmem harvest schedule PERIOD` | `--cwd DIR`, `--format json\|text` | How often the agent offers a harvest of this project: `<n>d` (every n days, such as `7d` or `30d`) or `off`. It writes the `[harvest]` table of the settings this folder uses (a worktree without its own: the main checkout's), keeping the rest of the file; `off` keeps the period. |
 | `dmem harvest later` | `--cwd DIR`, `--format json\|text` | Postpones the offer by one period, for when the user says not now. |
-| `dmem harvest due` | `--cwd DIR` | Prints the offer line for the agent when a harvest is due, else nothing, and refreshes what the hooks read. The session note sends the agent here when the settings file was edited by hand. |
+| `dmem harvest due` | `--cwd DIR` | Prints the offer line for the agent when a harvest is due, else nothing, and refreshes what the hooks read. The session note sends the agent here when the settings file was edited by hand or dmem was just updated. |
 
 The drafts are the same as for `record` ([data-structures.md](../references/data-structures.md#decision-draft)),
 with the window's `source` copied unchanged.

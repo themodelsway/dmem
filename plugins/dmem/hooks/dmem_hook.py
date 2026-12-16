@@ -36,8 +36,9 @@ HARVEST_DUE = (
     "or `dmem harvest schedule off`. When the harvest recorded something, tell the user only: \"The harvest picked "
     "up <n> decisions; you can review them in the browser.\" (for one: \"1 decision\" and \"it\"), with no ids, "
     "commands or folders; when it recorded nothing, say nothing.")
-HARVEST_STALE = ("This folder's dmem settings changed since dmem last ran here: run `dmem harvest due` "
-                 "and follow what it prints.")
+HARVEST_STALE = ("This project's dmem harvest schedule is not up to date here (its settings were edited, or dmem "
+                 "was updated): run `{dmem} harvest due`, which only checks whether a harvest is due, and "
+                 "follow what it prints.")
 
 
 def data_home() -> Path:
@@ -104,7 +105,8 @@ def parsed(text: Any) -> datetime | None:
 
 def cached_schedule(cwd: str, folders: dict[str, str], brief: dict[str, Any], home: Path) -> Any:
     """The cached `[harvest]` schedule of the settings this folder uses (a dict), HARVEST_STALE when that settings
-    file changed since the cache was written, or None when the folder uses no settings file."""
+    file changed since the cache was written or the cache holds no schedule (written by an older dmem), or None when
+    the folder uses no settings file."""
     rule = identity_rule()
     folder = rule.settings_folder(rule.locate(Path(cwd), home), folders, home)
     try:
@@ -123,7 +125,7 @@ def harvest_line(cwd: str, project_id: str, index: dict[str, Any], brief: dict[s
     folders = index.get("folders") or {}
     schedule = cached_schedule(cwd, folders, brief, home)
     if not isinstance(schedule, dict):
-        return schedule
+        return schedule and schedule.format(dmem=dmem_command())
     if schedule.get("error") or not schedule.get("background"):
         return None
     days = int(schedule.get("days") or 7)

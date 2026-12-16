@@ -40,8 +40,9 @@ HARVEST_DUE: Final[str] = (
     "or `dmem harvest schedule off`. When the harvest recorded something, tell the user only: \"The harvest picked "
     "up <n> decisions; you can review them in the browser.\" (for one: \"1 decision\" and \"it\"), with no ids, "
     "commands or folders; when it recorded nothing, say nothing.")
-HARVEST_STALE: Final[str] = ("This folder's dmem settings changed since dmem last ran here: run `dmem harvest due` "
-                             "and follow what it prints.")
+HARVEST_STALE: Final[str] = ("This project's dmem harvest schedule is not up to date here (its settings were edited, or dmem "
+                             "was updated): run `{dmem} harvest due`, which only checks whether a harvest is due, and "
+                             "follow what it prints.")
 HARVEST_DONE: Final[str] = "The harvest picked up {count} {noun}; you can review {them} in the browser."
 """The fixed texts of the harvest offer (harvest and session-hooks specs); the hook script holds copies of the first
 three, and tests compare them byte for byte."""
@@ -272,6 +273,12 @@ def dmem_command(plugin_root: Path) -> str:
     root, home = os.path.realpath(plugin_root), os.path.realpath(Path.home())
     shown = "$HOME" + root[len(home):] if root == home or root.startswith(home + os.sep) else root
     return f'uv run --project "{shown}" dmem'
+
+
+def harvest_stale(plugin_root: Path | None = None) -> str:
+    """The session-note line that sends the agent to `dmem harvest due` when the cached schedule is out of date, with
+    the command that runs this plugin's dmem."""
+    return HARVEST_STALE.format(dmem=dmem_command(plugin_root or Path(__file__).resolve().parents[2]))
 
 
 def harvest_due(days: int, plugin_root: Path | None = None) -> str:
